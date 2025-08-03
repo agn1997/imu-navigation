@@ -1,0 +1,271 @@
+import time
+import ximu3
+import numpy
+from collections import deque
+import imufusion
+from datetime import datetime
+import signal, sys, threading
+
+# Active x-IMU3 connection object – can switch from USB to Bluetooth at runtime
+current_connection = None
+
+# ---------------------------------------------------------------------------
+# Configuration constants (tweak for your application)
+# ---------------------------------------------------------------------------
+# Thread-safe flag for pause/resume control
+pause_event = threading.Event()
+pause_event.set()  # start in RUNNING state
+DEBUG = False                               # master switch for verbose logging
+G = 9.80665                                 # gravity [m/s^2]
+MOTION_THRESHOLD_SQ = 9.0                   # 3 m/s^2 magnitude squared
+OUTPUT_FREQ_HZ = 5                          # position output frequency
+
+# Pre-allocated buffer reused in the inertial callback
+
+# ---------------------------------------------------------------------------
+# Signal handlers (Ctrl-C to stop, Ctrl-Break / SIGUSR1 to pause/resume)
+# ---------------------------------------------------------------------------
+
+def _handle_sigint(signum, frame):
+    print("\n[Ctrl-C] Stopping …")
+    if current_connection is not None:
+        try:
+            current_connection.close()
+        except Exception:
+            pass
+    sys.exit(0)
+
+
+def _handle_break(signum, frame):
+    if pause_event.is_set():
+        pause_event.clear()
+        print("\n[Break] ❚❚  Paused – send break again to resume")
+    else:
+        pause_event.set()
+        print("[Break] ► Resumed")
+
+# Map signals
+signal.signal(signal.SIGINT, _handle_sigint)
+if hasattr(signal, "SIGBREAK"):
+    signal.signal(signal.SIGBREAK, _handle_break)  # Windows Ctrl-Break
+else:
+    signal.signal(signal.SIGUSR1, _handle_break)   # POSIX kill -USR1 <pid>
+
+_row_buf = numpy.empty(8, dtype=float)
+
+def write_headline_to_csv(file_path,data):
+    with open(file_path, 'w') as file:
+        line = ','.join(map(str,data))
+        file.write(line + '\n')
+        file.close()
+
+def append_to_csv(file_path,newdata):
+    with open(file_path,'a') as file:
+        for row in newdata:
+            line = ','.join(map(str,row))
+            file.write(line + '\n')
+        file.close()
+
+
+def calc_position(data):
+    """Double-integrate linear acceleration segment → position (vectorised)"""
+    global position_queue, prev_position, DECIMATE_STEP
+
+    if data.size == 0:
+        return
+
+    delta_t   = data[:, 0]
+    real_time = data[:, 1]
+    acc       = data[:, 2:5]
+
+    # -------- Velocity (Euler integration) ---------------------------------
+    velocity = numpy.cumsum(delta_t[:, None] * acc, axis=0)
+
+    # Linear drift removal (no SciPy, fully vectorised)
+    alpha = (real_time - real_time[0]) / (real_time[-1] - real_time[0])
+    velocity -= velocity[0] + alpha[:, None] * (velocity[-1] - velocity[0])
+
+    # -------- Position -----------------------------------------------------
+    position = prev_position + numpy.cumsum(delta_t[:, None] * velocity, axis=0)
+    prev_position[:] = position[-1]
+
+    # -------- Enqueue down-sampled data ------------------------------------
+    position_data = numpy.column_stack((real_time, position))
+    position_queue.extend(position_data[::DECIMATE_STEP])
+
+    if DEBUG:
+        print(position_data[-1])
+
+
+def inertial_callback(message):
+    # Fast exit if recording is paused
+    if not pause_event.is_set():
+        return
+    global queue40, main_queue, first_msg_flag, is_moving_flag, prev_time, ahrs, offset, acceleration, counter
+
+    # Reuse pre-allocated buffer to avoid per-call allocations
+    row = _row_buf
+    row[1] = message.timestamp * 1e-6  # real time [s]
+    row[2] = message.gyroscope_x
+    row[3] = message.gyroscope_y
+    row[4] = message.gyroscope_z
+    row[5] = message.accelerometer_x
+    row[6] = message.accelerometer_y
+    row[7] = message.accelerometer_z
+    gyro = row[2:5]
+    acc = row[5:8]
+    if first_msg_flag:
+        row[0] = 0.0
+        first_msg_flag = False
+        prev_time = row[1]
+    else:
+        row[0] = row[1]-prev_time
+        prev_time = row[1]
+    gyro = offset.update(gyro)
+    ahrs.update_no_magnetometer(gyro, acc, row[0])
+    acceleration = G * ahrs.earth_acceleration  # convert g to m/s/s
+
+    # new_row contains delta_time,real_time,acceleration(x,y,z)
+    sub_row = row[0:2]
+    new_row = numpy.hstack((sub_row, acceleration))
+    if is_moving_flag:
+        if DEBUG:
+            print("is moving")
+        acc_mag_sq = acceleration.dot(acceleration)
+        if acc_mag_sq > MOTION_THRESHOLD_SQ:
+            main_queue.append(new_row)
+            counter = 0
+        elif counter < 40:
+            main_queue.append(new_row)
+            counter = counter + 1
+            #print(2)
+        else:
+            step_data = numpy.vstack(main_queue)
+            main_queue.clear()
+            calc_position(step_data)
+            queue40.append(new_row)
+            #print(3)
+            is_moving_flag = False
+    else:
+        if DEBUG:
+            print("in rest")
+        acc_mag_sq = acceleration.dot(acceleration)
+        if acc_mag_sq < MOTION_THRESHOLD_SQ:
+            queue40.append(new_row)
+        else:
+            main_queue.extend(queue40)
+            main_queue.append(new_row)
+            queue40.clear()
+            is_moving_flag = True
+
+def quaternion_callback(message):
+    global position_queue
+    global file_path
+    if position_queue:
+        positions_data = numpy.vstack(position_queue)
+        append_to_csv(file_path, positions_data)
+        position_queue.clear()
+
+# --- Connection management helpers ---------------------------------------
+
+def error_callback(message):
+    """Handle runtime device errors.
+
+    When the USB connection reports an error (e.g. unplugged) we attempt
+    to fall back to a Bluetooth link so that streaming can continue
+    without restarting the script.
+    """
+    print(f"Device error received: {getattr(message, 'string', '')}. Switching to Bluetooth fallback…")
+    switch_to_bluetooth()
+
+
+def switch_to_bluetooth():
+    """Close the current connection (if any) and reopen via Bluetooth."""
+    global current_connection
+
+    # Gracefully close current connection if it's still open
+    try:
+        if current_connection is not None:
+            current_connection.close()
+    except Exception as exc:
+        print(f"While closing USB connection: {exc}")
+
+    # Look for Bluetooth devices
+    devices = ximu3.PortScanner.scan_filter(ximu3.PORT_TYPE_BLUETOOTH)
+
+    if not devices:
+        print("No Bluetooth devices available – unable to fallback.")
+        return
+
+    device = devices[0]
+    print(f"Connecting to Bluetooth device {device.device_name} {device.serial_number} …")
+    run(device.connection_info)
+
+
+def run(connection_info):
+    """Open a connection (USB or Bluetooth) and register callbacks."""
+    global current_connection
+
+    current_connection = ximu3.Connection(connection_info)
+
+    # Register data & error callbacks – always enabled, no interactive prompt
+    current_connection.add_inertial_callback(inertial_callback)
+    current_connection.add_quaternion_callback(quaternion_callback)
+    current_connection.add_error_callback(error_callback)
+
+    if current_connection.open() != ximu3.RESULT_OK:
+        raise Exception(f"Unable to open {connection_info.to_string()}")
+
+
+
+def start_recording():
+    """Auto-discover an x-IMU3 device (USB preferred, fallback Bluetooth) and start streaming."""
+    print("Searching for devices …")
+
+    devices = ximu3.PortScanner.scan_filter(ximu3.PORT_TYPE_USB)
+    if devices:
+        dev = devices[0]
+        print(f"USB device found: {dev.device_name} {dev.serial_number}")
+        run(dev.connection_info)
+        return
+
+    bt_devices = ximu3.PortScanner.scan_filter(ximu3.PORT_TYPE_BLUETOOTH)
+    if bt_devices:
+        dev = bt_devices[0]
+        print(f"Bluetooth device found: {dev.device_name} {dev.serial_number}")
+        run(dev.connection_info)
+        return
+
+    print("No x-IMU3 devices found.")
+
+if __name__ == '__main__':
+    sample_rate = 400
+    DECIMATE_STEP = int(sample_rate / OUTPUT_FREQ_HZ)
+    queue40 = deque(maxlen=40)
+    main_queue = deque(maxlen=2000)
+    first_msg_flag = True
+    prev_time = 0.0
+    is_moving_flag = False
+    counter = 0
+    position_queue = deque(maxlen=400)
+    prev_position = numpy.zeros(3)
+    # Instantiate AHRS algorithms
+    offset = imufusion.Offset(sample_rate)
+    ahrs = imufusion.Ahrs()
+
+    ahrs.settings = imufusion.Settings(imufusion.CONVENTION_NWU,
+                                       0.5,  # gain
+                                       2000,  # gyroscope range
+                                       10,  # acceleration rejection
+                                       0,  # magnetic rejection
+                                       5 * sample_rate)  # rejection timeout = 5 seconds
+
+    acceleration = numpy.empty((1, 3))
+    #create file for positions
+    timestamp = datetime.now().strftime("%d_%m_%Y-%H_%M_%S")
+    file_path = f"IMU_positions_exp/IMU_positions_{timestamp}.csv"
+    write_headline_to_csv(file_path, ['Time from start[s]', 'X[m]', 'Y[m]', 'Z[m]'])
+
+    start_recording()
+
+
