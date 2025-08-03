@@ -191,7 +191,7 @@ def switch_to_bluetooth():
         print(f"While closing USB connection: {exc}")
 
     # Look for Bluetooth devices
-    devices = ximu3.PortScanner.scan_filter(ximu3.PORT_TYPE_BLUETOOTH)
+    devices = ximu3.PortScanner.scan_filter(ximu3.CONNECTION_TYPE_BLUETOOTH)
 
     if not devices:
         print("No Bluetooth devices available – unable to fallback.")
@@ -222,14 +222,14 @@ def start_recording():
     """Auto-discover an x-IMU3 device (USB preferred, fallback Bluetooth) and start streaming."""
     print("Searching for devices …")
 
-    devices = ximu3.PortScanner.scan_filter(ximu3.PORT_TYPE_USB)
+    devices = ximu3.PortScanner.scan_filter(ximu3.CONNECTION_TYPE_USB)
     if devices:
         dev = devices[0]
         print(f"USB device found: {dev.device_name} {dev.serial_number}")
         run(dev.connection_info)
         return
 
-    bt_devices = ximu3.PortScanner.scan_filter(ximu3.PORT_TYPE_BLUETOOTH)
+    bt_devices = ximu3.PortScanner.scan_filter(ximu3.CONNECTION_TYPE_BLUETOOTH)
     if bt_devices:
         dev = bt_devices[0]
         print(f"Bluetooth device found: {dev.device_name} {dev.serial_number}")
