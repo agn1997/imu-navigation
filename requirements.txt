@@ -1,5 +1,7 @@
-helpers==0.2.0
 imufusion==1.2.8
-numpy==2.3.2
-scipy==1.16.1
+numpy==2.2.6
+scipy==1.15.3
 ximu3==1.5.8
+dash==3.2.0
+pandas==2.3.1
+plotly==6.2.0
