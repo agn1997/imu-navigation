@@ -268,4 +268,8 @@ if __name__ == '__main__':
 
     start_recording()
 
+    print("Recording … press Ctrl-C to stop (pause with Break/USR1)")
+    # Keep main thread alive indefinitely; signal handlers handle exit
+    threading.Event().wait()
+
 
