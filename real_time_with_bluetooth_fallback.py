@@ -1,0 +1,233 @@
+import copy
+import time
+import ximu3
+import numpy
+from collections import deque
+import imufusion
+from scipy.interpolate import interp1d
+from datetime import datetime
+
+# Active x-IMU3 connection object – can switch from USB to Bluetooth at runtime
+current_connection = None
+
+def write_headline_to_csv(file_path,data):
+    with open(file_path, 'w') as file:
+        line = ','.join(map(str,data))
+        file.write(line + '\n')
+        file.close()
+
+def append_to_csv(file_path,newdata):
+    with open(file_path,'a') as file:
+        for row in newdata:
+            line = ','.join(map(str,row))
+            file.write(line + '\n')
+        file.close()
+
+
+def calc_position(data):
+    global position_queue, prev_position
+    velocity = numpy.zeros((len(data), 3))
+    delta_time = data[:, 0]
+    real_time = data[:, 1]
+    acc = data[:, [2, 3, 4]]
+    for index in range(len(data)):
+        velocity[index] = velocity[index - 1] + delta_time[index] * acc[index]
+    velocity_drift = numpy.zeros((len(data), 3))
+    t = [real_time[0], real_time[-1]]
+    x = [velocity[0, 0], velocity[-1, 0]]
+    y = [velocity[0, 1], velocity[-1, 1]]
+    z = [velocity[0, 2], velocity[-1, 2]]
+
+    t_new = real_time[0::]
+    velocity_drift[0::, 0] = interp1d(t, x)(t_new)
+    velocity_drift[0::, 1] = interp1d(t, y)(t_new)
+    velocity_drift[0::, 2] = interp1d(t, z)(t_new)
+
+    velocity = velocity - velocity_drift
+
+    # Calculate position
+    position = numpy.zeros((len(data), 3))
+    position[-1] = copy.deepcopy(prev_position)
+    for index in range(len(data)):
+        position[index] = position[index - 1] + delta_time[index] * velocity[index]
+    position_data = numpy.column_stack((real_time, position))
+    #print(position_data)
+    #for i in range(0, len(data)):
+    for i in range(0, len(data), 80):       # we take 5 samples per sec
+        position_queue.append(position_data[i])
+    print(position_data[-1])
+    xy_dis = numpy.sqrt((position[-1, 0]-position[0, 0])**2 + (position[-1, 1]-position[0, 1])**2)
+    prev_position = copy.deepcopy(position[-1])
+    print(f"The step xy distance is" + str(xy_dis))
+
+
+def inertial_callback(message):
+    global queue40, main_queue, first_msg_flag, is_moving_flag, prev_time, ahrs, offset, acceleration, counter
+
+    # row contains delta_time,real_time,gyro measurments,acc measurments.
+    row = numpy.array([0.0, message.timestamp*(10**(-6)), message.gyroscope_x, message.gyroscope_y, message.gyroscope_z, message.accelerometer_x, message.accelerometer_y, message.accelerometer_z])
+    gyro = row[2:5]
+    acc = row[5:8]
+    if first_msg_flag:
+        row[0] = 0.0
+        first_msg_flag = False
+        prev_time = row[1]
+    else:
+        row[0] = row[1]-prev_time
+        prev_time = row[1]
+    gyro = offset.update(gyro)
+    ahrs.update_no_magnetometer(gyro, acc, row[0])
+    acceleration = 9.81 * ahrs.earth_acceleration  # convert g to m/s/s
+
+    # new_row contains delta_time,real_time,acceleration(x,y,z)
+    sub_row = row[0:2]
+    new_row = numpy.hstack((sub_row, acceleration))
+    if is_moving_flag:
+        print("is moving")
+        if numpy.sqrt(acceleration.dot(acceleration)) > 3:
+            main_queue.append(new_row)
+            counter = 0
+            #print(1)
+        elif counter < 40:
+            main_queue.append(new_row)
+            counter = counter + 1
+            #print(2)
+        else:
+            step_data = numpy.vstack(main_queue)
+            main_queue.clear()
+            calc_position(step_data)
+            queue40.append(new_row)
+            #print(3)
+            is_moving_flag = False
+    else:
+        print("in rest")
+        if numpy.sqrt(acceleration.dot(acceleration)) < 3:
+            queue40.append(new_row)
+            #print(4)
+
+        else:
+            main_queue.extend(copy.deepcopy(row_item) for row_item in queue40)
+            main_queue.append(new_row)
+            queue40.clear()
+            is_moving_flag = True
+            #print(5)
+
+def quaternion_callback(message):
+    global position_queue
+    global file_path
+    if position_queue:
+        positions_data = numpy.vstack(position_queue)
+        append_to_csv(file_path, positions_data)
+        position_queue.clear()
+
+# --- Connection management helpers ---------------------------------------
+
+def error_callback(message):
+    """Handle runtime device errors.
+
+    When the USB connection reports an error (e.g. unplugged) we attempt
+    to fall back to a Bluetooth link so that streaming can continue
+    without restarting the script.
+    """
+    print(f"Device error received: {getattr(message, 'string', '')}. Switching to Bluetooth fallback…")
+    switch_to_bluetooth()
+
+
+def switch_to_bluetooth():
+    """Close the current connection (if any) and reopen via Bluetooth."""
+    global current_connection
+
+    # Gracefully close current connection if it's still open
+    try:
+        if current_connection is not None:
+            current_connection.close()
+    except Exception as exc:
+        print(f"While closing USB connection: {exc}")
+
+    # Look for Bluetooth devices
+    devices = ximu3.PortScanner.scan_filter(ximu3.PORT_TYPE_BLUETOOTH)
+
+    if not devices:
+        print("No Bluetooth devices available – unable to fallback.")
+        return
+
+    device = devices[0]
+    print(f"Connecting to Bluetooth device {device.device_name} {device.serial_number} …")
+    run(device.connection_info)
+
+
+def run(connection_info):
+    """Open a connection (USB or Bluetooth) and register callbacks."""
+    global current_connection
+
+    current_connection = ximu3.Connection(connection_info)
+
+    # Register data & error callbacks – always enabled, no interactive prompt
+    current_connection.add_inertial_callback(inertial_callback)
+    current_connection.add_quaternion_callback(quaternion_callback)
+    current_connection.add_error_callback(error_callback)
+
+    if current_connection.open() != ximu3.RESULT_OK:
+        raise Exception(f"Unable to open {connection_info.to_string()}")
+
+def ask_question(question):
+    while True:
+        key = input(f"{question} [Y/N]\n")
+
+        if key == "y" or key == "Y":
+            return True
+
+        if key == "n" or key == "N":
+            return False
+
+def get_measurments():
+    while True:
+        if ask_question("Search for connections?"):
+            print("Searching for connections")
+
+            devices = ximu3.PortScanner.scan_filter(ximu3.PORT_TYPE_USB)
+
+            if not devices:
+                print("No USB connections available – trying Bluetooth…")
+                bt_devices = ximu3.PortScanner.scan_filter(ximu3.PORT_TYPE_BLUETOOTH)
+                if not bt_devices:
+                    print("No Bluetooth connections available.")
+                else:
+                    print(f"Found {bt_devices[0].device_name} {bt_devices[0].serial_number}")
+                    run(bt_devices[0].connection_info)
+            else:
+                print(f"Found {devices[0].device_name} {devices[0].serial_number}")
+                run(devices[0].connection_info)
+        else:
+            run(ximu3.UsbConnectionInfo("COM1"))
+
+if __name__ == '__main__':
+    sample_rate = 400
+    queue40 = deque(maxlen=40)
+    main_queue = deque(maxlen=2000)
+    first_msg_flag = True
+    prev_time = 0.0
+    is_moving_flag = False
+    counter = 0
+    position_queue = deque(maxlen=400)
+    prev_position = numpy.zeros((1, 3))
+    # Instantiate AHRS algorithms
+    offset = imufusion.Offset(sample_rate)
+    ahrs = imufusion.Ahrs()
+
+    ahrs.settings = imufusion.Settings(imufusion.CONVENTION_NWU,
+                                       0.5,  # gain
+                                       2000,  # gyroscope range
+                                       10,  # acceleration rejection
+                                       0,  # magnetic rejection
+                                       5 * sample_rate)  # rejection timeout = 5 seconds
+
+    acceleration = numpy.empty((1, 3))
+    #create file for positions
+    timestamp = datetime.now().strftime("%d_%m_%Y-%H_%M_%S")
+    file_path = f"IMU_positions_exp/IMU_positions_{timestamp}.csv"
+    write_headline_to_csv(file_path, ['Time from start[s]', 'X[m]', 'Y[m]', 'Z[m]'])
+
+    get_measurments()
+
+
