@@ -5,6 +5,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import webbrowser
 import threading
+import glob, os, pathlib
 
 # --- פתיחת דפדפן אוטומטית ---
 def open_browser():
@@ -29,8 +30,13 @@ app.layout = html.Div([
     State('live-3d-plot', 'relayoutData')
 )
 def update_graph(n, relayout_data):
-    # קריאת הקובץ
-    df = pd.read_csv("IMU_positions_correction.csv")
+    # Locate latest CSV anywhere under current directory
+    csv_candidates = glob.glob("**/IMU_positions_*.csv", recursive=True)
+    if not csv_candidates:
+        return go.Figure()  # no data yet
+    latest_csv = max(csv_candidates, key=os.path.getmtime)
+
+    df = pd.read_csv(latest_csv)
     x = df['X[m]']
     y = df['Y[m]']
     z = df['Z[m]']
