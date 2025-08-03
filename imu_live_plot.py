@@ -4,7 +4,7 @@ import random
 import os
 
 # קובץ היעד
-file_path = "IMU_positions_correction.csv"
+file_path = "IMU_positions_03_08_2025-17_57_44.csv"
 
 # אם הקובץ לא קיים, ניצור אותו עם שורת כותרת
 if not os.path.exists(file_path):

@@ -1,4 +1,5 @@
 import copy
+import helpers
 import time
 import ximu3
 import numpy
@@ -121,16 +122,16 @@ def quaternion_callback(message):
 def run(connection_info):
     connection = ximu3.Connection(connection_info)
 
-    if helpers.ask_question("Print data messages?"):
+    if ask_question("Print data messages?"):
         connection.add_inertial_callback(inertial_callback)
         connection.add_quaternion_callback(quaternion_callback)
 
     if connection.open() != ximu3.RESULT_OK:
         raise Exception(f"Unable to open {connection_info.to_string()}")
 
-    # time.sleep(60)
-    #
-    # connection.close()
+    time.sleep(60)
+
+    connection.close()
 
 def ask_question(question):
     while True:
@@ -186,5 +187,3 @@ if __name__ == '__main__':
     write_headline_to_csv(file_path, ['Time from start[s]', 'X[m]', 'Y[m]', 'Z[m]'])
 
     get_measurments()
-
-
