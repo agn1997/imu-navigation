@@ -1,0 +1,361 @@
+#!/usr/bin/env python3
+"""
+Simple Windows Executable Builder for IMU Visualizer
+
+This is a simplified version that creates a single executable with all dependencies.
+"""
+
+import os
+import sys
+import subprocess
+import shutil
+from pathlib import Path
+
+def install_pyinstaller():
+    """Install PyInstaller if not present"""
+    try:
+        import PyInstaller  # type: ignore
+        print(f"✅ PyInstaller {PyInstaller.__version__} found")
+        return True
+    except ImportError:
+        print("📦 Installing PyInstaller...")
+        result = subprocess.run([sys.executable, "-m", "pip", "install", "pyinstaller"], 
+                              capture_output=True, text=True)
+        if result.returncode == 0:
+            print("✅ PyInstaller installed")
+            return True
+        else:
+            print("❌ Failed to install PyInstaller")
+            print(result.stderr)
+            return False
+
+def create_exe_compatible_visualizer():
+    """Create a version of the visualizer that works in an executable"""
+    print("🔧 Creating executable-compatible visualizer...")
+    
+    # Read original file
+    with open("UI/imu_visualizer.py", "r", encoding="utf-8") as f:
+        content = f.read()
+    
+    # Add exe compatibility code at the top
+    exe_imports = '''
+import sys
+import os
+
+# Handle executable-specific paths
+def get_resource_path(relative_path):
+    """Get absolute path to resource, works for dev and for PyInstaller"""
+    try:
+        # PyInstaller creates a temp folder and stores path in _MEIPASS
+        base_path = sys._MEIPASS
+    except Exception:
+        base_path = os.path.abspath(".")
+    return os.path.join(base_path, relative_path)
+
+def get_script_path(script_name):
+    """Get path to bundled script or Python file"""
+    if getattr(sys, 'frozen', False):
+        # Running as executable - scripts are in the same directory
+        app_dir = os.path.dirname(sys.executable)
+        # Look for .exe version first, then .py
+        exe_path = os.path.join(app_dir, f"{script_name}.exe")
+        if os.path.exists(exe_path):
+            return exe_path
+        py_path = os.path.join(app_dir, f"{script_name}.py")
+        if os.path.exists(py_path):
+            return py_path
+    
+    # Development mode - use original paths
+    return str(LISTENER_DIR / f"{script_name}.py")
+
+'''
+    
+    # Insert after the imports
+    import_end = content.find('import webbrowser\n') + len('import webbrowser\n')
+    content = content[:import_end] + exe_imports + content[import_end:]
+    
+    # Modify spawn_listener function
+    old_spawn = '''def spawn_listener(script: pathlib.Path, tag: str) -> subprocess.Popen:
+    env = os.environ.copy(); env["LOG_TAG"] = tag
+    
+    # Warn if using original files (direct IMU connection)
+    if "shared" not in script.name:
+        print(f"[UI] ⚠️  WARNING: Using original algorithm file {script.name}")
+        print("[UI]    This will connect directly to IMU device (no shared data broker)")
+        print("[UI]    Only one algorithm can run at a time!")
+    
+    if IS_WIN:
+        flags = subprocess.CREATE_NEW_PROCESS_GROUP
+        return subprocess.Popen([sys.executable, str(script)], env=env, creationflags=flags)
+    else:
+        # On macOS/Unix, use preexec_fn for better process management
+        return subprocess.Popen([sys.executable, str(script)], env=env, preexec_fn=os.setsid)'''
+    
+    new_spawn = '''def spawn_listener(script: pathlib.Path, tag: str) -> subprocess.Popen:
+    env = os.environ.copy(); env["LOG_TAG"] = tag
+    
+    # Get the appropriate script path (exe or py)
+    script_name = script.stem
+    script_path = get_script_path(script_name)
+    
+    # Warn if using original files (direct IMU connection)
+    if "shared" not in script_name:
+        print(f"[UI] ⚠️  WARNING: Using original algorithm file {script_name}")
+        print("[UI]    This will connect directly to IMU device (no shared data broker)")
+        print("[UI]    Only one algorithm can run at a time!")
+    
+    print(f"[UI] Starting {script_name} from: {script_path}")
+    
+    if IS_WIN:
+        flags = subprocess.CREATE_NEW_PROCESS_GROUP
+        if script_path.endswith('.exe'):
+            return subprocess.Popen([script_path], env=env, creationflags=flags)
+        else:
+            return subprocess.Popen([sys.executable, script_path], env=env, creationflags=flags)
+    else:
+        # On macOS/Unix, use preexec_fn for better process management
+        if script_path.endswith('.exe'):
+            return subprocess.Popen([script_path], env=env, preexec_fn=os.setsid)
+        else:
+            return subprocess.Popen([sys.executable, script_path], env=env, preexec_fn=os.setsid)'''
+    
+    content = content.replace(old_spawn, new_spawn)
+    
+    # Modify spawn_broker function similarly
+    old_broker = '''def spawn_broker() -> subprocess.Popen:
+    """Start the IMU data broker"""
+    env = os.environ.copy()
+    if IS_WIN:
+        flags = subprocess.CREATE_NEW_PROCESS_GROUP
+        return subprocess.Popen([sys.executable, str(BROKER_FILE)], env=env, creationflags=flags)
+    else:
+        # On macOS/Unix, use preexec_fn for better process management
+        return subprocess.Popen([sys.executable, str(BROKER_FILE)], env=env, preexec_fn=os.setsid)'''
+    
+    new_broker = '''def spawn_broker() -> subprocess.Popen:
+    """Start the IMU data broker"""
+    env = os.environ.copy()
+    
+    # Get the broker script path
+    broker_path = get_script_path("imu_data_broker")
+    print(f"[UI] Starting broker from: {broker_path}")
+    
+    if IS_WIN:
+        flags = subprocess.CREATE_NEW_PROCESS_GROUP
+        if broker_path.endswith('.exe'):
+            return subprocess.Popen([broker_path], env=env, creationflags=flags)
+        else:
+            return subprocess.Popen([sys.executable, broker_path], env=env, creationflags=flags)
+    else:
+        # On macOS/Unix, use preexec_fn for better process management
+        if broker_path.endswith('.exe'):
+            return subprocess.Popen([broker_path], env=env, preexec_fn=os.setsid)
+        else:
+            return subprocess.Popen([sys.executable, broker_path], env=env, preexec_fn=os.setsid)'''
+    
+    content = content.replace(old_broker, new_broker)
+    
+    # Save the modified version
+    with open("UI/imu_visualizer_exe.py", "w", encoding="utf-8") as f:
+        f.write(content)
+    
+    print("✅ Created UI/imu_visualizer_exe.py")
+
+def build_simple_exe():
+    """Build a simple all-in-one executable"""
+    print("🏗️ Building executable...")
+    
+    # Determine correct separator for --add-data based on platform
+    data_separator = ";" if os.name == "nt" else ":"
+    
+    # PyInstaller command
+    cmd = [
+        sys.executable, "-m", "PyInstaller",
+        "--onefile",  # Single executable
+        "--console",  # Keep console window
+        "--name", "IMU_Visualizer",
+        "--add-data", f"device_listener{data_separator}device_listener",
+        "--add-data", f"utils{data_separator}utils", 
+        "--hidden-import", "dash",
+        "--hidden-import", "plotly",
+        "--hidden-import", "pandas",
+        "--hidden-import", "numpy",
+        "--hidden-import", "ximu3",
+        "--hidden-import", "imufusion",
+        "--hidden-import", "matplotlib",
+        "--hidden-import", "webbrowser",
+        "--distpath", "dist_simple",
+        "UI/imu_visualizer_exe.py"
+    ]
+    
+    print(f"Running: {' '.join(cmd)}")
+    result = subprocess.run(cmd)
+    
+    if result.returncode == 0:
+        print("✅ Build successful!")
+        
+        # Create distribution folder
+        dist_folder = Path("IMU_Visualizer_Simple")
+        if dist_folder.exists():
+            shutil.rmtree(dist_folder)
+        dist_folder.mkdir()
+        
+        # Copy executable (name depends on platform)
+        if os.name == "nt":
+            exe_source = Path("dist_simple/IMU_Visualizer.exe")
+            exe_dest = dist_folder / "IMU_Visualizer.exe"
+        else:
+            exe_source = Path("dist_simple/IMU_Visualizer")
+            exe_dest = dist_folder / "IMU_Visualizer"
+        shutil.copy2(exe_source, exe_dest)
+        
+        # Create launcher script (platform-specific)
+        if os.name == "nt":
+            # Windows batch file
+            batch_content = '''@echo off
+title IMU Visualizer
+echo.
+echo ================================================
+echo          IMU Multi-Algorithm Visualizer
+echo ================================================
+echo.
+echo Starting application...
+echo A web browser will open automatically.
+echo.
+echo Keep this window open while using the application.
+echo Close this window to stop the visualizer.
+echo.
+
+"%~dp0IMU_Visualizer.exe"
+
+echo.
+echo Application stopped.
+pause
+'''
+            launcher_file = dist_folder / "Start_IMU_Visualizer.bat"
+        else:
+            # macOS/Linux shell script
+            batch_content = '''#!/bin/bash
+echo "================================================"
+echo "          IMU Multi-Algorithm Visualizer"
+echo "================================================"
+echo ""
+echo "Starting application..."
+echo "A web browser will open automatically."
+echo ""
+echo "Keep this terminal open while using the application."
+echo "Press Ctrl+C to stop the visualizer."
+echo ""
+
+# Get the directory where this script is located
+DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
+
+# Run the executable
+"$DIR/IMU_Visualizer"
+
+echo ""
+echo "Application stopped."
+read -p "Press Enter to exit..."
+'''
+            launcher_file = dist_folder / "Start_IMU_Visualizer.sh"
+        
+        with open(launcher_file, "w") as f:
+            f.write(batch_content)
+        
+        # Make shell script executable on Unix systems
+        if os.name != "nt":
+            import stat
+            launcher_file.chmod(launcher_file.stat().st_mode | stat.S_IEXEC)
+        
+        # Create README
+        readme_content = '''IMU Visualizer - Windows Executable
+====================================
+
+QUICK START:
+1. Double-click "Start_IMU_Visualizer.bat"
+2. Wait for the web browser to open
+3. Select algorithms and click "Start"
+4. View real-time data or use "Show Last Results"
+
+FEATURES:
+- Real-time IMU data visualization
+- Multiple algorithm comparison
+- 2D/3D plotting modes
+- Historical data viewing
+- Speed analysis tools
+
+REQUIREMENTS:
+- Windows 10 or later
+- IMU device connected via USB/Bluetooth
+- Modern web browser
+
+TROUBLESHOOTING:
+- If browser doesn't open: Go to http://localhost:8050
+- Port conflict: Close other applications using port 8050
+- Device issues: Check USB connection and drivers
+- Performance: Close unnecessary applications
+
+The application creates an "IMU_positions_exp" folder for data storage.
+
+For support or issues, check the project documentation.
+'''
+        
+        with open(dist_folder / "README.txt", "w") as f:
+            f.write(readme_content)
+        
+        print(f"✅ Distribution ready: {dist_folder}/")
+        return True
+    else:
+        print("❌ Build failed!")
+        return False
+
+def main():
+    """Main build process"""
+    print("🚀 Simple IMU Visualizer Executable Builder")
+    print("=" * 45)
+    
+    # Platform info
+    platform_name = "Windows" if os.name == "nt" else "macOS" if sys.platform == "darwin" else "Linux"
+    print(f"🖥️  Building for: {platform_name}")
+    
+    if os.name != "nt":
+        print("⚠️  Note: This will create a macOS/Linux executable, not Windows .exe")
+        print("   To create Windows .exe, run this script on a Windows machine")
+        print()
+    
+    # Check location
+    if not Path("UI/imu_visualizer.py").exists():
+        print("❌ Run this from project root (where UI/imu_visualizer.py exists)")
+        return False
+    
+    # Install PyInstaller
+    if not install_pyinstaller():
+        return False
+    
+    # Create exe-compatible version
+    create_exe_compatible_visualizer()
+    
+    # Build executable
+    if not build_simple_exe():
+        return False
+    
+    print("\n🎉 SUCCESS!")
+    print("📁 Your executable is in: IMU_Visualizer_Simple/")
+    
+    if os.name == "nt":
+        print("🚀 Run: Double-click 'Start_IMU_Visualizer.bat'")
+        print("📋 Created: IMU_Visualizer.exe (Windows executable)")
+    else:
+        platform_name = "macOS" if sys.platform == "darwin" else "Linux"
+        print("🚀 Run: Double-click 'Start_IMU_Visualizer.sh'")
+        print(f"📋 Created: IMU_Visualizer ({platform_name} executable)")
+        
+    print("\n💡 Note: This creates a single large executable (~200-500MB)")
+    print("   that includes all dependencies and Python runtime.")
+    
+    return True
+
+if __name__ == "__main__":
+    success = main()
+    input("\nPress Enter to exit...")
+    sys.exit(0 if success else 1)

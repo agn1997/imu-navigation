@@ -1,0 +1,26 @@
+# Requirements for building Windows executable
+# Core IMU libraries
+imufusion==1.2.8
+ximu3==1.5.8
+
+# Data processing
+numpy==2.2.6
+pandas==2.3.1
+scipy==1.15.3
+
+# Web interface
+dash==3.2.0
+plotly==6.2.0
+
+# Analysis and visualization
+matplotlib>=3.3.0
+
+# Build tools
+pyinstaller>=4.5.0
+
+# Additional dependencies that might be needed
+pathlib2;python_version<"3.4"
+typing-extensions;python_version<"3.8"
+
+# Windows-specific
+pywin32;sys_platform=="win32"
