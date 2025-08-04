@@ -1,3 +1,5 @@
+import pathlib
+
 import dash
 from dash import dcc, html
 from dash.dependencies import Output, Input, State
@@ -43,10 +45,12 @@ app.layout = html.Div([
 
 def read_new_data(state):
     # Find the latest CSV file matching pattern
-    candidates = glob.glob("**/IMU_positions_*.csv", recursive=True)
-    if not candidates:
+    base_dir = pathlib.Path(__file__).resolve().parent.parent  # project root
+    csv_candidates = glob.glob(str(base_dir / "IMU_positions_exp" / "IMU_positions_*.csv"))
+    # print(csv_candidates)
+    if not csv_candidates:
         return state, None
-    path = max(candidates, key=os.path.getmtime)
+    path = max(csv_candidates, key=os.path.getmtime)
 
     # Initialize header and accumulated data on first load
     if state['path'] != path:

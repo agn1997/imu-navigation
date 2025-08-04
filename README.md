@@ -2,7 +2,7 @@
 
 This repository contains a **minimal real-time processing pipeline** that reads raw inertial data from an [x-IMU3](https://github.com/xioTechnologies/x-IMU3-Software) sensor, performs on-device attitude heading reference system (AHRS) fusion, integrates specific force to obtain velocity & position, and streams the resulting positions to CSV in real-time.
 
-The core logic lives in [`real_time.py`](./real_time.py).  The script can be used as a standalone demo, a starting point for your own projects, or a reference for integrating x-IMU3 with Python data-processing stacks such as *NumPy* & *SciPy*.
+The core logic lives in [`real_time.py`](device_listener/real_time.py).  The script can be used as a standalone demo, a starting point for your own projects, or a reference for integrating x-IMU3 with Python data-processing stacks such as *NumPy* & *SciPy*.
 
 > ℹ️  **Why another example?**  x-io Technologies provide official examples in the  
 > [`Examples/Python`](https://github.com/xioTechnologies/x-IMU3-Software/tree/main/Examples/Python) directory of the upstream repository.  The version here is tailored for *Air Navigator* – it focuses on step-wise dead-reckoning and file logging, making it easy to prototype pedestrian navigation or activity-tracking algorithms.
