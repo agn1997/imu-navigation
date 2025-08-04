@@ -17,9 +17,7 @@ pause_event = threading.Event()
 pause_event.set()  # start in RUNNING state
 DEBUG = False                               # master switch for verbose logging
 G = 9.80665                                 # gravity [m/s^2]
-MOTION_START_SQ = 6.25                    # (2.5 m/s²)² – start moving
-MOTION_STOP_SQ  = 1.0                     # (1.0 m/s²)² – declare rest
-STOP_GRACE_SAMPLES = 80                   # samples below stop threshold before rest
+MOTION_THRESHOLD_SQ = 9.0                   # 3 m/s^2 magnitude squared
 OUTPUT_FREQ_HZ = 5                          # position output frequency
 
 # Pre-allocated buffer reused in the inertial callback
@@ -103,7 +101,7 @@ def inertial_callback(message):
     # Fast exit if recording is paused
     if not pause_event.is_set():
         return
-    global rest_queue, main_queue, first_msg_flag, is_moving_flag, prev_time, ahrs, offset, acceleration, counter
+    global queue40, main_queue, first_msg_flag, is_moving_flag, prev_time, ahrs, offset, acceleration, counter
 
     # Reuse pre-allocated buffer to avoid per-call allocations
     row = _row_buf
@@ -134,30 +132,30 @@ def inertial_callback(message):
         if DEBUG:
             print("is moving")
         acc_mag_sq = acceleration.dot(acceleration)
-        if acc_mag_sq > MOTION_START_SQ:
+        if acc_mag_sq > MOTION_THRESHOLD_SQ:
             main_queue.append(new_row)
             counter = 0
-        elif acc_mag_sq < MOTION_STOP_SQ and counter < STOP_GRACE_SAMPLES:
+        elif counter < 40:
             main_queue.append(new_row)
-            counter += 1
+            counter = counter + 1
             #print(2)
         else:
             step_data = numpy.vstack(main_queue)
             main_queue.clear()
             calc_position(step_data)
-            rest_queue.append(new_row)
+            queue40.append(new_row)
             #print(3)
             is_moving_flag = False
     else:
         if DEBUG:
             print("in rest")
         acc_mag_sq = acceleration.dot(acceleration)
-        if acc_mag_sq < MOTION_STOP_SQ:
-            rest_queue.append(new_row)
+        if acc_mag_sq < MOTION_THRESHOLD_SQ:
+            queue40.append(new_row)
         else:
-            main_queue.extend(rest_queue)
+            main_queue.extend(queue40)
             main_queue.append(new_row)
-            rest_queue.clear()
+            queue40.clear()
             is_moving_flag = True
 
 def quaternion_callback(message):
@@ -243,7 +241,7 @@ def start_recording():
 if __name__ == '__main__':
     sample_rate = 400
     DECIMATE_STEP = int(sample_rate / OUTPUT_FREQ_HZ)
-    rest_queue = deque(maxlen=120)
+    queue40 = deque(maxlen=40)
     main_queue = deque(maxlen=2000)
     first_msg_flag = True
     prev_time = 0.0
@@ -273,5 +271,4 @@ if __name__ == '__main__':
     print("Recording … press Ctrl-C to stop (pause with Break/USR1)")
     # Keep main thread alive indefinitely; signal handlers handle exit
     threading.Event().wait()
-
 
