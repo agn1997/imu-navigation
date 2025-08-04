@@ -15,6 +15,7 @@ ENV/
 # Development / IDE files
 # -----------------------------------------
 .idea/
+.idea/*
 .vscode/
 *.swp
 .DS_Store
