@@ -108,17 +108,23 @@ threading.Timer(1, lambda: webbrowser.open_new("http://localhost:8050")).start()
 app.layout = html.Div(
     [
         html.H3("IMU Multi-Algorithm Viewer", style={"textAlign": "center", "marginBottom": "20px"}),
-        dcc.Checklist(
-            id="algos-check",
-            options=[{"label": f.stem, "value": f.stem} for f in ALGO_FILES],
-            value=[],
-            inline=True,
-        ),
-        html.Br(),
-        html.Button("Start selected", id="btn-start"),
-        html.Button("Pause / Resume", id="btn-toggle", disabled=True),
-        html.Button("Restart", id="btn-restart", disabled=True),
-        html.Span(id="status-led", style={"marginLeft": "1rem", "fontWeight": "bold"}),
+        html.Div([
+            html.H5("Select Algorithms to Run:", style={"marginBottom": "10px", "fontWeight": "bold"}),
+            dcc.Checklist(
+                id="algos-check",
+                options=[{"label": f.stem.replace("_", " ").title(), "value": f.stem} for f in ALGO_FILES],
+                value=[],
+                inline=True,
+                style={"fontSize": "16px", "marginBottom": "15px"}
+            ),
+        ], style={"backgroundColor": "#f8f9fa", "padding": "15px", "borderRadius": "8px", "marginBottom": "20px"}),
+        html.Div([
+            html.Button("Start", id="btn-start", style={"backgroundColor": "#28a745", "color": "white", "marginRight": "15px", "padding": "10px 20px", "border": "none", "borderRadius": "5px", "fontSize": "16px", "fontWeight": "bold"}),
+            html.Button("Stop", id="btn-stop", disabled=True, style={"backgroundColor": "#dc3545", "color": "white", "marginRight": "15px", "padding": "10px 20px", "border": "none", "borderRadius": "5px", "fontSize": "16px", "fontWeight": "bold"}),
+            html.Button("Show Last Results", id="btn-show-last", style={"backgroundColor": "#17a2b8", "color": "white", "marginRight": "15px", "padding": "10px 20px", "border": "none", "borderRadius": "5px", "fontSize": "16px", "fontWeight": "bold"}),
+            html.Span("Status: ", style={"fontSize": "16px", "fontWeight": "bold", "marginRight": "5px"}),
+            html.Span(id="status-led", style={"fontSize": "16px", "fontWeight": "bold", "padding": "5px 10px", "borderRadius": "3px"}),
+        ], style={"textAlign": "center", "marginBottom": "20px"}),
         html.Hr(),
         dcc.RadioItems(id="view-mode", options=[{"label": "2-D", "value": "2d"}, {"label": "3-D", "value": "3d"}], value="2d", inline=True),
         html.Div(
@@ -136,6 +142,7 @@ app.layout = html.Div(
         dcc.Store(id="proc-store", data={}),   # stem -> {pid,color,paused}
         dcc.Store(id="broker-store", data={}), # broker -> {pid,running}
         dcc.Store(id="csv-cache", data={}),
+        dcc.Store(id="view-mode-store", data={"mode": "live"}), # live or historical
     ]
 )
 
@@ -145,107 +152,139 @@ app.layout = html.Div(
 
 def _status(store: Dict[str, Any]):
     if not store:
-        return "Stopped", {"color": "silver"}
-    if any(v.get("paused") for v in store.values()):
-        return "Paused", {"color": "goldenrod"}
-    return "Running", {"color": "green"}
+        return "Stopped", {"color": "white", "backgroundColor": "#6c757d"}
+    return "Running", {"color": "white", "backgroundColor": "#28a745"}
 
 @callback(
     Output("proc-store", "data"),
     Output("broker-store", "data"),
-    Output("btn-toggle", "disabled"),
-    Output("btn-restart", "disabled"),
+    Output("btn-start", "disabled"),
+    Output("btn-stop", "disabled"),
+    Output("btn-show-last", "disabled"),
     Output("status-led", "children"),
     Output("status-led", "style"),
+    Output("view-mode-store", "data"),
     Input("btn-start", "n_clicks"),
-    Input("btn-toggle", "n_clicks"),
-    Input("btn-restart", "n_clicks"),
+    Input("btn-stop", "n_clicks"),
+    Input("btn-show-last", "n_clicks"),
     State("algos-check", "value"),
     State("proc-store", "data"),
     State("broker-store", "data"),
+    State("view-mode-store", "data"),
     prevent_initial_call=True,
 )
 
-def manage(start, toggle, restart, selected, store, broker_store):
+def manage(start_clicks, stop_clicks, show_last_clicks, selected, store, broker_store, view_mode_store):
     ctx = dash.callback_context.triggered_id
     store = store or {}
     broker_store = broker_store or {}
+    view_mode_store = view_mode_store or {"mode": "live"}
 
-    # START
+    # START - Fresh start from scratch
     if ctx == "btn-start":
-        # Start broker if not already running and we have selected algorithms
-        if selected and not is_broker_running():
-            try:
-                broker_proc = spawn_broker()
-                broker_store = {"pid": broker_proc.pid, "running": True}
-                time.sleep(2)  # Give broker time to start up
-                print("[UI] Started data broker")
-            except Exception as e:
-                print(f"[UI] Failed to start broker: {e}")
-                return store, broker_store, not bool(store), not bool(store), "Error starting broker", {"color": "red"}
-        
-        # Start selected algorithms
-        for stem in selected:
-            if stem in store:
-                continue
-            colour = COLOR_CYCLE[len(store) % len(COLOR_CYCLE)]
-            try:
-                proc = spawn_listener(FILE_FROM_STEM[stem], stem)
-                store[stem] = {"pid": proc.pid, "color": colour, "paused": False}
-            except Exception as e:
-                print(f"[UI] Failed to start {stem}: {e}")
-        
-        return store, broker_store, not bool(store), not bool(store), *_status(store)
-
-    # PAUSE / RESUME
-    if ctx == "btn-toggle" and store:
-        paused_now = not any(v["paused"] for v in store.values())
-        
-        # Pause/resume broker first
-        if broker_store.get("pid"):
-            send_signal(broker_store["pid"], SIG_PAUSE)
-        
-        # Then pause/resume algorithms
-        for v in store.values():
-            send_signal(v["pid"], SIG_PAUSE)
-            v["paused"] = paused_now
+        # Kill any existing processes first (clean slate)
+        if store:
+            for stem, info in store.items():
+                send_signal(info["pid"], SIG_STOP)
+            store.clear()
             
-        return store, broker_store, False, False, *_status(store)
-
-    # RESTART
-    if ctx == "btn-restart" and store:
-        # Stop all algorithms first
-        for stem, info in store.items():
-            send_signal(info["pid"], SIG_STOP)
-        time.sleep(0.5)
-        
-        # Stop and restart broker
         if broker_store.get("pid"):
             send_signal(broker_store["pid"], SIG_STOP)
-            time.sleep(0.5)
+            broker_store.clear()
             
+        time.sleep(0.5)  # Give processes time to stop
+        
+        # Validate selection
+        if not selected:
+            return {}, {}, False, True, False, "No algorithms selected", {"color": "white", "backgroundColor": "#ffc107"}, {"mode": "live"}
+        
+        # Start broker first
         try:
             broker_proc = spawn_broker()
             broker_store = {"pid": broker_proc.pid, "running": True}
             time.sleep(2)  # Give broker time to start up
+            print("[UI] Started data broker")
         except Exception as e:
-            print(f"[UI] Failed to restart broker: {e}")
-            
-        # Restart algorithms
-        for stem, info in store.items():
+            print(f"[UI] Failed to start broker: {e}")
+            return {}, {}, False, True, False, "Error starting broker", {"color": "white", "backgroundColor": "#dc3545"}, {"mode": "live"}
+        
+        # Start selected algorithms
+        for stem in selected:
+            colour = COLOR_CYCLE[len(store) % len(COLOR_CYCLE)]
             try:
                 proc = spawn_listener(FILE_FROM_STEM[stem], stem)
-                info.update(pid=proc.pid, paused=False)
+                store[stem] = {"pid": proc.pid, "color": colour, "paused": False}
+                print(f"[UI] Started {stem}")
             except Exception as e:
-                print(f"[UI] Failed to restart {stem}: {e}")
-                
-        return store, broker_store, False, False, *_status(store)
+                print(f"[UI] Failed to start {stem}: {e}")
+        
+        if store:
+            return store, broker_store, True, False, True, "Running", {"color": "white", "backgroundColor": "#28a745"}, {"mode": "live"}
+        else:
+            return {}, {}, False, True, False, "Failed to start algorithms", {"color": "white", "backgroundColor": "#dc3545"}, {"mode": "live"}
 
-    return store, broker_store, dash.no_update, dash.no_update, *_status(store)
+    # STOP - Kill all processes
+    if ctx == "btn-stop":
+        # Stop all algorithms
+        for stem, info in store.items():
+            send_signal(info["pid"], SIG_STOP)
+            print(f"[UI] Stopped {stem}")
+        
+        # Stop broker
+        if broker_store.get("pid"):
+            send_signal(broker_store["pid"], SIG_STOP)
+            print("[UI] Stopped data broker")
+            
+        time.sleep(0.3)  # Give processes time to stop
+        
+        return {}, {}, False, True, False, "Stopped", {"color": "white", "backgroundColor": "#6c757d"}, {"mode": "live"}
+
+    # SHOW LAST RESULTS - Display historical data (only when stopped)
+    if ctx == "btn-show-last" and not store:
+        return {}, {}, False, True, True, "Viewing Last Results", {"color": "white", "backgroundColor": "#17a2b8"}, {"mode": "historical"}
+
+    # No action taken - maintain current state but update button states
+    is_running = bool(store)
+    show_last_disabled = is_running  # Disable "Show Last" when running
+    return store, broker_store, is_running, not is_running, show_last_disabled, *_status(store), view_mode_store
 
 # -------------------------------------------------------------
 # CSV streaming helpers
 # -------------------------------------------------------------
+
+def find_latest_historical_files():
+    """Find the most recent position files for each algorithm"""
+    historical_files = {}
+    
+    for algo_file in ALGO_FILES:
+        stem = algo_file.stem
+        # Look for files with this algorithm's tag
+        # The shared algorithms create files like "real_time_shared_IMU_positions_*.csv"
+        pattern = f"{stem}_IMU_positions_*.csv"
+        matching_files = list(LOG_DIR.glob(pattern))
+        
+        # Also check for files without the "_shared" suffix for backward compatibility
+        if not matching_files and "_shared" in stem:
+            base_stem = stem.replace("_shared", "")
+            pattern = f"{base_stem}_IMU_positions_*.csv"
+            matching_files = list(LOG_DIR.glob(pattern))
+        
+        if matching_files:
+            # Get the most recent file
+            latest_file = max(matching_files, key=os.path.getmtime)
+            historical_files[stem] = latest_file
+            print(f"[UI] Found historical data for {stem}: {latest_file.name}")
+    
+    return historical_files
+
+def load_historical_data(file_path):
+    """Load complete data from a historical CSV file"""
+    try:
+        df = pd.read_csv(file_path)
+        return df
+    except Exception as e:
+        print(f"Error loading historical data from {file_path}: {e}")
+        return None
 
 def _update_cache(tag: str, entry: Dict[str, Any]):
     pattern = LOG_DIR / f"{tag}_IMU_positions_*.csv"
@@ -315,99 +354,229 @@ def _update_cache(tag: str, entry: Dict[str, Any]):
     Output("csv-cache", "data"),
     Input("timer", "n_intervals"),
     Input("view-mode", "value"),
+    Input("view-mode-store", "data"),
     State("proc-store", "data"),
     State("csv-cache", "data"),
 )
 
-def refresh_plot(_, mode, proc_store, cache):
+def refresh_plot(_, mode, view_mode_store, proc_store, cache):
     children = []
-    for stem, info in proc_store.items():
-        cache_entry = cache.get(stem, {})
-        cache_entry, df = _update_cache(stem, cache_entry)
-        cache[stem] = cache_entry
-        if df is None or df.empty:
-            # Create empty placeholder graph when no data
-            if mode == "3d":
-                g = go.Figure()
-                g.update_layout(
-                    scene=dict(xaxis_title="X[m]", yaxis_title="Y[m]", zaxis_title="Z[m]"),
-                    annotations=[dict(text="No data yet", x=0.5, y=0.5, showarrow=False)]
-                )
+    view_mode = view_mode_store.get("mode", "live")
+    
+    if view_mode == "historical":
+        # Show historical data
+        historical_files = find_latest_historical_files()
+        
+        if not historical_files:
+            # No historical data found
+            children.append(
+                html.Div([
+                    html.H4("No Historical Data Found", style={"textAlign": "center", "color": "#6c757d", "marginTop": "50px"}),
+                    html.P("Run some experiments first to see results here.", style={"textAlign": "center", "color": "#6c757d"})
+                ], style={"width": "100%", "textAlign": "center", "padding": "50px"})
+            )
+            return children, cache
+        
+        for stem, file_path in historical_files.items():
+            df = load_historical_data(file_path)
+            
+            # Use predefined colors for consistency
+            color_idx = list(historical_files.keys()).index(stem) % len(COLOR_CYCLE)
+            color = COLOR_CYCLE[color_idx]
+            
+            if df is None or df.empty:
+                # Create empty placeholder graph when no data
+                if mode == "3d":
+                    g = go.Figure()
+                    g.update_layout(
+                        scene=dict(xaxis_title="X[m]", yaxis_title="Y[m]", zaxis_title="Z[m]"),
+                        annotations=[dict(text="No historical data", x=0.5, y=0.5, showarrow=False)]
+                    )
+                else:
+                    g = go.Figure()
+                    g.update_layout(
+                        xaxis_title="X[m]", yaxis_title="Y[m]",
+                        annotations=[dict(text="No historical data", x=0.5, y=0.5, showarrow=False)]
+                    )
             else:
-                g = go.Figure()
-                g.update_layout(
-                    xaxis_title="X[m]", yaxis_title="Y[m]",
-                    annotations=[dict(text="No data yet", x=0.5, y=0.5, showarrow=False)]
-                )
-        else:
-            x, y, z = df["X[m]"], df["Y[m]"], df["Z[m]"]
-            if mode == "3d":
-                g = go.Figure([go.Scatter3d(
-                    x=x, y=y, z=z, 
-                    mode="lines+markers",
-                    line=dict(color=info["color"], width=3),
-                    marker=dict(size=2, color=info["color"]),
-                    name=stem
-                )])
-                g.update_layout(
-                    scene=dict(
+                x, y, z = df["X[m]"], df["Y[m]"], df["Z[m]"]
+                if mode == "3d":
+                    g = go.Figure([go.Scatter3d(
+                        x=x, y=y, z=z, 
+                        mode="lines+markers",
+                        line=dict(color=color, width=3),
+                        marker=dict(size=2, color=color),
+                        name=stem
+                    )])
+                    g.update_layout(
+                        scene=dict(
+                            xaxis_title="X[m]", 
+                            yaxis_title="Y[m]", 
+                            zaxis_title="Z[m]",
+                            aspectmode='cube'
+                        ),
+                        showlegend=False
+                    )
+                else:
+                    g = go.Figure([go.Scatter(
+                        x=x, y=y, 
+                        mode="lines+markers",
+                        line=dict(color=color, width=3),
+                        marker=dict(size=4, color=color),
+                        name=stem
+                    )])
+                    g.update_layout(
                         xaxis_title="X[m]", 
-                        yaxis_title="Y[m]", 
-                        zaxis_title="Z[m]",
-                        aspectmode='cube'
-                    ),
-                    showlegend=False
-                )
+                        yaxis_title="Y[m]",
+                        xaxis=dict(scaleanchor="y", scaleratio=1),  # Equal aspect ratio
+                        showlegend=False
+                    )
+            
+            # Consistent layout for all graphs
+            g.update_layout(
+                height=350,
+                margin=dict(l=40, r=20, b=40, t=40),
+                plot_bgcolor='white',
+                paper_bgcolor='white'
+            )
+            
+            # Extract date from filename (format: algorithm_IMU_positions_DD_MM_YYYY-HH_MM_SS.csv)
+            parts = file_path.stem.split('_')
+            if len(parts) >= 4:
+                date_part = parts[-2]  # DD_MM_YYYY-HH_MM_SS
+                time_part = parts[-1] 
+                try:
+                    # Format: DD/MM/YYYY HH:MM
+                    formatted_date = date_part.replace('_', '/') + ' ' + time_part.replace('_', ':')
+                    display_name = f"{stem.replace('_', ' ').title()} ({formatted_date})"
+                except:
+                    display_name = f"{stem.replace('_', ' ').title()} (Latest)"
             else:
-                g = go.Figure([go.Scatter(
-                    x=x, y=y, 
-                    mode="lines+markers",
-                    line=dict(color=info["color"], width=3),
-                    marker=dict(size=4, color=info["color"]),
-                    name=stem
-                )])
-                g.update_layout(
-                    xaxis_title="X[m]", 
-                    yaxis_title="Y[m]",
-                    xaxis=dict(scaleanchor="y", scaleratio=1),  # Equal aspect ratio
-                    showlegend=False
-                )
+                display_name = f"{stem.replace('_', ' ').title()} (Latest)"
+            
+            children.append(
+                html.Div([
+                    html.H5(
+                        display_name, 
+                        style={
+                            "color": color, 
+                            "textAlign": "center", 
+                            "marginBottom": "5px",
+                            "fontWeight": "bold"
+                        }
+                    ),
+                    dcc.Graph(
+                        figure=g, 
+                        config={"displayModeBar": False, "staticPlot": True},  # Static for historical
+                        style={"height": "350px"}
+                    )
+                ], style={
+                    "width": "48%", 
+                    "display": "inline-block",
+                    "padding": "10px",
+                    "margin": "1%",
+                    "border": f"2px solid {color}",
+                    "borderRadius": "8px",
+                    "backgroundColor": "#fff3cd"  # Light yellow background for historical
+                })
+            )
         
-        # Consistent layout for all graphs
-        g.update_layout(
-            height=350,
-            margin=dict(l=40, r=20, b=40, t=40),
-            plot_bgcolor='white',
-            paper_bgcolor='white'
-        )
+        return children, cache  # Don't update cache for historical data
+    
+    else:
+        # Live mode - existing logic
+        if view_mode == "live" and cache.get("_historical_mode"):
+            # Just switched from historical to live - clear cache
+            cache = {}
+        cache["_historical_mode"] = False
         
-        children.append(
-            html.Div([
-                html.H5(
-                    stem, 
-                    style={
-                        "color": info["color"], 
-                        "textAlign": "center", 
-                        "marginBottom": "5px",
-                        "fontWeight": "bold"
-                    }
-                ),
-                dcc.Graph(
-                    figure=g, 
-                    config={"displayModeBar": False, "staticPlot": False},
-                    style={"height": "350px"}
-                )
-            ], style={
-                "width": "48%", 
-                "display": "inline-block",
-                "padding": "10px",
-                "margin": "1%",
-                "border": f"2px solid {info['color']}",
-                "borderRadius": "8px",
-                "backgroundColor": "#f9f9f9"
-            })
-        )
-    return children, cache
+        for stem, info in proc_store.items():
+            cache_entry = cache.get(stem, {})
+            cache_entry, df = _update_cache(stem, cache_entry)
+            cache[stem] = cache_entry
+            if df is None or df.empty:
+                # Create empty placeholder graph when no data
+                if mode == "3d":
+                    g = go.Figure()
+                    g.update_layout(
+                        scene=dict(xaxis_title="X[m]", yaxis_title="Y[m]", zaxis_title="Z[m]"),
+                        annotations=[dict(text="No data yet", x=0.5, y=0.5, showarrow=False)]
+                    )
+                else:
+                    g = go.Figure()
+                    g.update_layout(
+                        xaxis_title="X[m]", yaxis_title="Y[m]",
+                        annotations=[dict(text="No data yet", x=0.5, y=0.5, showarrow=False)]
+                    )
+            else:
+                x, y, z = df["X[m]"], df["Y[m]"], df["Z[m]"]
+                if mode == "3d":
+                    g = go.Figure([go.Scatter3d(
+                        x=x, y=y, z=z, 
+                        mode="lines+markers",
+                        line=dict(color=info["color"], width=3),
+                        marker=dict(size=2, color=info["color"]),
+                        name=stem
+                    )])
+                    g.update_layout(
+                        scene=dict(
+                            xaxis_title="X[m]", 
+                            yaxis_title="Y[m]", 
+                            zaxis_title="Z[m]",
+                            aspectmode='cube'
+                        ),
+                        showlegend=False
+                    )
+                else:
+                    g = go.Figure([go.Scatter(
+                        x=x, y=y, 
+                        mode="lines+markers",
+                        line=dict(color=info["color"], width=3),
+                        marker=dict(size=4, color=info["color"]),
+                        name=stem
+                    )])
+                    g.update_layout(
+                        xaxis_title="X[m]", 
+                        yaxis_title="Y[m]",
+                        xaxis=dict(scaleanchor="y", scaleratio=1),  # Equal aspect ratio
+                        showlegend=False
+                    )
+            
+            # Consistent layout for all graphs
+            g.update_layout(
+                height=350,
+                margin=dict(l=40, r=20, b=40, t=40),
+                plot_bgcolor='white',
+                paper_bgcolor='white'
+            )
+            
+            children.append(
+                html.Div([
+                    html.H5(
+                        stem, 
+                        style={
+                            "color": info["color"], 
+                            "textAlign": "center", 
+                            "marginBottom": "5px",
+                            "fontWeight": "bold"
+                        }
+                    ),
+                    dcc.Graph(
+                        figure=g, 
+                        config={"displayModeBar": False, "staticPlot": False},
+                        style={"height": "350px"}
+                    )
+                ], style={
+                    "width": "48%", 
+                    "display": "inline-block",
+                    "padding": "10px",
+                    "margin": "1%",
+                    "border": f"2px solid {info['color']}",
+                    "borderRadius": "8px",
+                    "backgroundColor": "#f9f9f9"
+                })
+            )
+        return children, cache
 
 # -------------------------------------------------------------
 if __name__ == "__main__":
