@@ -4,6 +4,11 @@ single figure.
 """
 from __future__ import annotations
 
+# ResizeObserver compatibility fix for executable mode
+def is_executable_mode():
+    return getattr(sys, 'frozen', False)
+
+
 import glob
 import json
 import logging
@@ -22,36 +27,6 @@ import pandas as pd
 import plotly.graph_objects as go
 import plotly.express as px
 import webbrowser
-
-import sys
-import os
-
-# Handle executable-specific paths
-def get_resource_path(relative_path):
-    """Get absolute path to resource, works for dev and for PyInstaller"""
-    try:
-        # PyInstaller creates a temp folder and stores path in _MEIPASS
-        base_path = sys._MEIPASS
-    except Exception:
-        base_path = os.path.abspath(".")
-    return os.path.join(base_path, relative_path)
-
-def get_script_path(script_name):
-    """Get path to bundled script or Python file"""
-    if getattr(sys, 'frozen', False):
-        # Running as executable - scripts are in the same directory
-        app_dir = os.path.dirname(sys.executable)
-        # Look for .exe version first, then .py
-        exe_path = os.path.join(app_dir, f"{script_name}.exe")
-        if os.path.exists(exe_path):
-            return exe_path
-        py_path = os.path.join(app_dir, f"{script_name}.py")
-        if os.path.exists(py_path):
-            return py_path
-    
-    # Development mode - use original paths
-    return str(LISTENER_DIR / f"{script_name}.py")
-
 
 DEBUG=False
 # -------------------------------------------------------------
@@ -160,51 +135,28 @@ COLOR_CYCLE = px.colors.qualitative.Plotly  # 10 colours
 def spawn_listener(script: pathlib.Path, tag: str) -> subprocess.Popen:
     env = os.environ.copy(); env["LOG_TAG"] = tag
     
-    # Get the appropriate script path (exe or py)
-    script_name = script.stem
-    script_path = get_script_path(script_name)
-    
     # Warn if using original files (direct IMU connection)
-    if "shared" not in script_name:
-        print(f"[UI] ⚠️  WARNING: Using original algorithm file {script_name}")
+    if "shared" not in script.name:
+        print(f"[UI] ⚠️  WARNING: Using original algorithm file {script.name}")
         print("[UI]    This will connect directly to IMU device (no shared data broker)")
         print("[UI]    Only one algorithm can run at a time!")
     
-    print(f"[UI] Starting {script_name} from: {script_path}")
-    
     if IS_WIN:
         flags = subprocess.CREATE_NEW_PROCESS_GROUP
-        if script_path.endswith('.exe'):
-            return subprocess.Popen([script_path], env=env, creationflags=flags)
-        else:
-            return subprocess.Popen([sys.executable, script_path], env=env, creationflags=flags)
+        return subprocess.Popen([sys.executable, str(script)], env=env, creationflags=flags)
     else:
         # On macOS/Unix, use preexec_fn for better process management
-        if script_path.endswith('.exe'):
-            return subprocess.Popen([script_path], env=env, preexec_fn=os.setsid)
-        else:
-            return subprocess.Popen([sys.executable, script_path], env=env, preexec_fn=os.setsid)
+        return subprocess.Popen([sys.executable, str(script)], env=env, preexec_fn=os.setsid)
 
 def spawn_broker() -> subprocess.Popen:
     """Start the IMU data broker"""
     env = os.environ.copy()
-    
-    # Get the broker script path
-    broker_path = get_script_path("imu_data_broker")
-    print(f"[UI] Starting broker from: {broker_path}")
-    
     if IS_WIN:
         flags = subprocess.CREATE_NEW_PROCESS_GROUP
-        if broker_path.endswith('.exe'):
-            return subprocess.Popen([broker_path], env=env, creationflags=flags)
-        else:
-            return subprocess.Popen([sys.executable, broker_path], env=env, creationflags=flags)
+        return subprocess.Popen([sys.executable, str(BROKER_FILE)], env=env, creationflags=flags)
     else:
         # On macOS/Unix, use preexec_fn for better process management
-        if broker_path.endswith('.exe'):
-            return subprocess.Popen([broker_path], env=env, preexec_fn=os.setsid)
-        else:
-            return subprocess.Popen([sys.executable, broker_path], env=env, preexec_fn=os.setsid)
+        return subprocess.Popen([sys.executable, str(BROKER_FILE)], env=env, preexec_fn=os.setsid)
 
 def is_broker_running():
     """Check if the data broker is currently running"""
@@ -755,7 +707,7 @@ def refresh_plot(_, mode, view_mode_store, proc_store, cache):
                     ),
                     dcc.Graph(
                         figure=g, 
-                        config={"displayModeBar": False, "staticPlot": False},
+                        config={"displayModeBar": False, "staticPlot": True, "responsive": False},
                         style={"height": "350px"}
                     )
                 ], style={
@@ -772,4 +724,11 @@ def refresh_plot(_, mode, view_mode_store, proc_store, cache):
 
 # -------------------------------------------------------------
 if __name__ == "__main__":
-    app.run()
+    try:
+        # Disable responsive features in executable mode to avoid ResizeObserver issues
+        if is_executable_mode():
+            print("[UI] Running in executable mode - ResizeObserver compatibility enabled")
+        app.run(debug=False, host='127.0.0.1', port=8050)
+    except Exception as e:
+        print(f"[UI] Error starting app: {e}")
+        input("Press Enter to exit...")

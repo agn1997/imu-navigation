@@ -5,11 +5,38 @@ __pycache__/
 *.py[cod]
 *.pyo
 *.pyd
+*.pyc
 
 # Virtual environments
 .venv/
 venv/
 ENV/
+env/
+
+# -----------------------------------------
+# PyInstaller & Build Artifacts
+# -----------------------------------------
+# PyInstaller output directories
+build/
+dist/
+dist_*/
+
+# PyInstaller spec files
+*.spec
+
+# Executable files and build outputs
+*.exe
+*.app
+*.dmg
+IMU_Visualizer/
+IMU_Visualizer_*/
+IMU_Visualizer*.exe
+IMU_Visualizer*.app
+
+# Build logs and temporary files
+*.log
+*.tmp
+*.temp
 
 # -----------------------------------------
 # Development / IDE files
@@ -19,6 +46,7 @@ ENV/
 .vscode/
 *.swp
 .DS_Store
+Thumbs.db
 
 # -----------------------------------------
 # Generated data files
@@ -34,4 +62,24 @@ IMU_positions_exp/*
 
 # Dash server cache (if ever enabled)
 *.map
+
+# -----------------------------------------
+# Development and Testing Files
+# -----------------------------------------
+# Old development files (kept in utils/old/)
+*_backup.py
+*_old.py
+*_test.py
+
+# System files
+broker_status.json
+.pytest_cache/
+
+# Jupyter notebooks (if any)
+*.ipynb_checkpoints/
+
+# Coverage reports
+htmlcov/
+.coverage
+coverage.xml
 
