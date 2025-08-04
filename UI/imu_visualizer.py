@@ -396,7 +396,8 @@ def find_latest_historical_files():
         
         if latest_file:
             historical_files[stem] = latest_file
-            print(f"[UI] Found historical data for {stem}: {latest_file}")
+            if DEBUG:
+                print(f"[UI] Found historical data for {stem}: {latest_file}")
     
     return historical_files
 
