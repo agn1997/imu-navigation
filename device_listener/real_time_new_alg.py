@@ -264,11 +264,19 @@ if __name__ == '__main__':
                                        5 * sample_rate)  # rejection timeout = 5 seconds
 
     acceleration = numpy.empty((1, 3))
-    #create file for positions
+    #create file for positions with proper path handling
+    import pathlib
+    output_dir = pathlib.Path("IMU_positions_exp")
+    try:
+        output_dir.mkdir(exist_ok=True)
+    except Exception as e:
+        print(f"Warning: Could not create {output_dir}: {e}")
+        output_dir = pathlib.Path(".")  # Fallback to current directory
+    
     timestamp = datetime.now().strftime("%d_%m_%Y-%H_%M_%S")
     tag = os.getenv("LOG_TAG", "")
     prefix = f"{tag}_" if tag else ""
-    file_path = f"IMU_positions_exp/{prefix}IMU_positions_{timestamp}.csv"
+    file_path = str(output_dir / f"{prefix}IMU_positions_{timestamp}.csv")
     write_headline_to_csv(file_path, ['Time from start[s]', 'X[m]', 'Y[m]', 'Z[m]'])
 
     start_recording()

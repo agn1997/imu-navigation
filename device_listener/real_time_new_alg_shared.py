@@ -176,13 +176,24 @@ def save_positions():
 
 def get_broker_data_file():
     """Get the current data file from broker status"""
-    status_file = "IMU_positions_exp/broker_status.json"
-    try:
-        with open(status_file, 'r') as f:
-            status = json.load(f)
-            return status.get('data_file')
-    except (FileNotFoundError, json.JSONDecodeError):
-        return None
+    import pathlib
+    # Try multiple possible locations for the status file
+    possible_paths = [
+        pathlib.Path("IMU_positions_exp") / "broker_status.json",
+        pathlib.Path("broker_status.json"),  # Fallback to current directory
+    ]
+    
+    for status_file in possible_paths:
+        try:
+            with open(str(status_file), 'r') as f:
+                status = json.load(f)
+                data_file = status.get('data_file')
+                if data_file and os.path.exists(data_file):
+                    return data_file
+        except (FileNotFoundError, json.JSONDecodeError):
+            continue
+    
+    return None
 
 def read_shared_data():
     """Read and process data from the shared broker file"""
@@ -267,12 +278,24 @@ if __name__ == '__main__':
 
     acceleration = numpy.empty((1, 3))
     
-    # Create output file for positions
+    # Create output file for positions with proper path handling
+    import pathlib
+    output_dir = pathlib.Path("IMU_positions_exp")
+    try:
+        output_dir.mkdir(exist_ok=True)
+    except Exception as e:
+        print(f"[Real-time New] Warning: Could not create {output_dir}: {e}")
+        output_dir = pathlib.Path(".")  # Fallback to current directory
+    
     timestamp = datetime.now().strftime("%d_%m_%Y-%H_%M_%S")
     tag = os.getenv("LOG_TAG", "real_time_new_alg")
     prefix = f"{tag}_" if tag else "real_time_new_alg_"
-    file_path = f"IMU_positions_exp/{prefix}IMU_positions_{timestamp}.csv"
-    write_headline_to_csv(file_path, ['Time from start[s]', 'X[m]', 'Y[m]', 'Z[m]'])
+    file_path = output_dir / f"{prefix}IMU_positions_{timestamp}.csv"
+    
+    write_headline_to_csv(str(file_path), ['Time from start[s]', 'X[m]', 'Y[m]', 'Z[m]'])
+    
+    # Convert to string for global use
+    file_path = str(file_path)
 
     print(f"[Real-time New] Output file: {file_path}")
     print("[Real-time New] Processing shared IMU data … press Ctrl-C to stop")

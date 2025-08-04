@@ -30,7 +30,24 @@ DEBUG=False
 BASE_DIR = pathlib.Path(__file__).resolve().parent.parent
 LISTENER_DIR = BASE_DIR / "device_listener"
 LOG_DIR = BASE_DIR / "IMU_positions_exp"
-LOG_DIR.mkdir(exist_ok=True)
+
+# Ensure directories exist with better error handling
+try:
+    LOG_DIR.mkdir(exist_ok=True)
+    print(f"[UI] Created/verified LOG_DIR: {LOG_DIR}")
+except Exception as e:
+    print(f"[UI] ERROR creating LOG_DIR {LOG_DIR}: {e}")
+    # Fallback to a safe location
+    import tempfile
+    LOG_DIR = pathlib.Path(tempfile.gettempdir()) / "air_navigator_logs"
+    LOG_DIR.mkdir(exist_ok=True)
+    print(f"[UI] Using fallback LOG_DIR: {LOG_DIR}")
+
+# Ensure the algorithms can also create their output files
+if not LOG_DIR.exists():
+    print(f"[UI] ERROR: LOG_DIR {LOG_DIR} does not exist and could not be created!")
+else:
+    print(f"[UI] LOG_DIR verified: {LOG_DIR} (exists: {LOG_DIR.exists()}, writable: {os.access(LOG_DIR, os.W_OK)})")
 
 # Debug: Print paths for troubleshooting
 print(f"[UI] Base directory: {BASE_DIR}")
@@ -138,20 +155,27 @@ def spawn_broker() -> subprocess.Popen:
 
 def is_broker_running():
     """Check if the data broker is currently running"""
-    status_file = LOG_DIR / "broker_status.json"
-    try:
-        with open(status_file, 'r') as f:
-            status = json.load(f)
-            pid = status.get('pid')
-            if pid:
-                # Check if process is still alive
-                try:
-                    os.kill(pid, 0)  # Send signal 0 to check if process exists
-                    return True
-                except ProcessLookupError:
-                    pass
-    except (FileNotFoundError, json.JSONDecodeError):
-        pass
+    # Try multiple possible locations for the status file
+    possible_paths = [
+        LOG_DIR / "broker_status.json",
+        pathlib.Path("IMU_positions_exp") / "broker_status.json",
+        pathlib.Path("broker_status.json"),  # Fallback to current directory
+    ]
+    
+    for status_file in possible_paths:
+        try:
+            with open(str(status_file), 'r') as f:
+                status = json.load(f)
+                pid = status.get('pid')
+                if pid:
+                    # Check if process is still alive
+                    try:
+                        os.kill(pid, 0)  # Send signal 0 to check if process exists
+                        return True
+                    except (ProcessLookupError, OSError):
+                        pass
+        except (FileNotFoundError, json.JSONDecodeError, PermissionError):
+            continue
     return False
 
 
@@ -336,25 +360,43 @@ def find_latest_historical_files():
     """Find the most recent position files for each algorithm"""
     historical_files = {}
     
+    # Try multiple possible locations for data files
+    search_dirs = [LOG_DIR, pathlib.Path("IMU_positions_exp"), pathlib.Path(".")]
+    
     for algo_file in ALGO_FILES:
         stem = algo_file.stem
-        # Look for files with this algorithm's tag
-        # The shared algorithms create files like "real_time_shared_IMU_positions_*.csv"
-        pattern = f"{stem}_IMU_positions_*.csv"
-        matching_files = list(LOG_DIR.glob(pattern))
+        latest_file = None
+        latest_mtime = 0
         
-        # Also check for files without the "_shared" suffix for backward compatibility
-        if not matching_files and "_shared" in stem:
-            base_stem = stem.replace("_shared", "")
-            pattern = f"{base_stem}_IMU_positions_*.csv"
-            matching_files = list(LOG_DIR.glob(pattern))
+        for search_dir in search_dirs:
+            if not search_dir.exists():
+                continue
+                
+            # Look for files with this algorithm's tag
+            patterns = [f"{stem}_IMU_positions_*.csv"]
+            
+            # Also check for files without the "_shared" suffix for backward compatibility
+            if "_shared" in stem:
+                base_stem = stem.replace("_shared", "")
+                patterns.append(f"{base_stem}_IMU_positions_*.csv")
+            
+            for pattern in patterns:
+                try:
+                    matching_files = list(search_dir.glob(pattern))
+                    for file in matching_files:
+                        try:
+                            mtime = file.stat().st_mtime
+                            if mtime > latest_mtime:
+                                latest_file = file
+                                latest_mtime = mtime
+                        except OSError:
+                            continue
+                except (OSError, PermissionError):
+                    continue
         
-        if matching_files:
-            # Get the most recent file
-            latest_file = max(matching_files, key=os.path.getmtime)
+        if latest_file:
             historical_files[stem] = latest_file
-            if DEBUG:
-                print(f"[UI] Found historical data for {stem}: {latest_file.name}")
+            print(f"[UI] Found historical data for {stem}: {latest_file}")
     
     return historical_files
 
@@ -368,10 +410,25 @@ def load_historical_data(file_path):
         return None
 
 def _update_cache(tag: str, entry: Dict[str, Any]):
-    pattern = LOG_DIR / f"{tag}_IMU_positions_*.csv"
-    try:
-        latest = max(glob.glob(str(pattern)), key=os.path.getmtime)
-    except ValueError:
+    # Try multiple possible locations for data files
+    search_dirs = [LOG_DIR, pathlib.Path("IMU_positions_exp"), pathlib.Path(".")]
+    
+    latest = None
+    for search_dir in search_dirs:
+        if not search_dir.exists():
+            continue
+        
+        pattern = search_dir / f"{tag}_IMU_positions_*.csv"
+        try:
+            files = glob.glob(str(pattern))
+            if files:
+                dir_latest = max(files, key=os.path.getmtime)
+                if latest is None or os.path.getmtime(dir_latest) > os.path.getmtime(latest):
+                    latest = dir_latest
+        except (ValueError, OSError):
+            continue
+    
+    if latest is None:
         return entry, None
 
     if entry.get("path") != latest:

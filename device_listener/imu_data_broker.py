@@ -263,25 +263,41 @@ if __name__ == '__main__':
     writer_thread = None
     
     try:
-        # Create raw data file
+        # Ensure output directory exists
+        import pathlib
+        output_dir = pathlib.Path("IMU_positions_exp")
+        try:
+            output_dir.mkdir(exist_ok=True)
+            print(f"[Data Broker] Output directory: {output_dir.resolve()}")
+        except Exception as e:
+            print(f"[Data Broker] ERROR creating output directory: {e}")
+            # Fallback to current directory
+            output_dir = pathlib.Path(".")
+            print(f"[Data Broker] Using current directory as fallback: {output_dir.resolve()}")
+        
+        # Create raw data file with proper path handling
         timestamp = datetime.now().strftime("%d_%m_%Y-%H_%M_%S")
-        data_file_path = f"IMU_positions_exp/raw_imu_data_{timestamp}.csv"
-        write_raw_data_header(data_file_path)
+        data_file_path = output_dir / f"raw_imu_data_{timestamp}.csv"
+        write_raw_data_header(str(data_file_path))
         
         # Create status file to indicate broker is running
-        status_file = "IMU_positions_exp/broker_status.json"
+        status_file = output_dir / "broker_status.json"
         status_data = {
             "running": True,
-            "data_file": data_file_path,
+            "data_file": str(data_file_path),
             "timestamp": timestamp,
             "pid": os.getpid()
         }
         
-        with open(status_file, 'w') as f:
+        with open(str(status_file), 'w') as f:
             json.dump(status_data, f)
         
         print(f"[Data Broker] Raw data will be saved to: {data_file_path}")
         print(f"[Data Broker] Status file: {status_file}")
+        
+        # Convert to string for global use
+        data_file_path = str(data_file_path)
+        status_file = str(status_file)
         
         # Start background data writer thread
         writer_thread = threading.Thread(target=data_writer_thread, daemon=False)
@@ -320,10 +336,11 @@ if __name__ == '__main__':
             writer_thread.join(timeout=2.0)
         
         # Clean up status file
-        if status_file and os.path.exists(status_file):
-            try:
+        try:
+            if status_file and os.path.exists(status_file):
                 os.remove(status_file)
-            except Exception:
-                pass
+                print(f"[Data Broker] Cleaned up status file: {status_file}")
+        except Exception as e:
+            print(f"[Data Broker] Error cleaning up status file: {e}")
                 
         print("[Data Broker] Stopped")
