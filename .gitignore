@@ -1,0 +1,35 @@
+# -----------------------------------------
+# Python
+# -----------------------------------------
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+
+# -----------------------------------------
+# Development / IDE files
+# -----------------------------------------
+.idea/
+.idea/*
+.vscode/
+*.swp
+.DS_Store
+
+# -----------------------------------------
+# Generated data files
+# -----------------------------------------
+# Position logs created by real_time.py
+IMU_positions_exp/
+IMU_positions_exp/*
+/IMU_positions_exp/
+# Any arbitrary CSV result files
+*.csv
+
+# Dash server cache (if ever enabled)
+*.map
+
