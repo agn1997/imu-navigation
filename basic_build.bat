@@ -74,6 +74,11 @@ python -m pyinstaller ^
     --hidden-import imufusion ^
     --hidden-import matplotlib ^
     --hidden-import webbrowser ^
+    --hidden-import asyncio ^
+    --hidden-import asyncio.windows_events ^
+    --hidden-import asyncio.windows_utils ^
+    --hidden-import asyncio.selector_events ^
+    --hidden-import asyncio.proactor_events ^
     --distpath dist_basic ^
     UI/imu_visualizer_exe.py
 

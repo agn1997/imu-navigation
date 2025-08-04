@@ -42,13 +42,37 @@ def fixed_popen(*args, **kwargs):
         first_arg = args[0][0]
         # If first argument is our exe, replace with system Python
         if first_arg.endswith('.exe') and 'IMU_Visualizer' in first_arg:
-            # Find system Python
-            python_exe = shutil.which('python') or shutil.which('python3') or shutil.which('py')
+            # Find system Python (Windows-optimized order)
+            python_candidates = [
+                shutil.which('py'),      # Windows Python Launcher (best)
+                shutil.which('python'),  # Standard Python
+                shutil.which('python3'), # Alternative name
+            ]
+            
+            # Add common Windows Python paths as fallback
+            if os.name == 'nt':
+                import glob
+                common_paths = [
+                    'C:/Python*/python.exe',
+                    'C:/Program Files/Python*/python.exe',
+                    f'C:/Users/{os.getenv("USERNAME", "")}/AppData/Local/Programs/Python/Python*/python.exe'
+                ]
+                for pattern in common_paths:
+                    python_candidates.extend(glob.glob(pattern))
+            
+            python_exe = None
+            for candidate in python_candidates:
+                if candidate and os.path.exists(candidate):
+                    python_exe = candidate
+                    break
+            
             if python_exe:
                 print(f"[WRAPPER] Redirecting to Python: {python_exe}")
                 new_args = list(args)
                 new_args[0][0] = python_exe
                 args = tuple(new_args)
+            else:
+                print("[WRAPPER] WARNING: No Python found! Process may fail.")
     
     return original_popen(*args, **kwargs)
 
@@ -103,6 +127,11 @@ def build_quick_exe():
         "--hidden-import", "numpy", 
         "--hidden-import", "ximu3",
         "--hidden-import", "imufusion",
+        "--hidden-import", "asyncio",
+        "--hidden-import", "asyncio.windows_events",
+        "--hidden-import", "asyncio.windows_utils",
+        "--hidden-import", "asyncio.selector_events",
+        "--hidden-import", "asyncio.proactor_events",
         "--distpath", "dist_quick",
         "--clean",
         "wrapper_main.py"

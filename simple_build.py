@@ -335,6 +335,11 @@ def build_simple_exe():
         "--hidden-import", "threading",
         "--hidden-import", "subprocess",
         "--hidden-import", "signal",
+        "--hidden-import", "asyncio",
+        "--hidden-import", "asyncio.windows_events",
+        "--hidden-import", "asyncio.windows_utils",
+        "--hidden-import", "asyncio.selector_events",
+        "--hidden-import", "asyncio.proactor_events",
         "--distpath", "dist_simple",
         "--clean",  # Clean previous builds
         "UI/imu_visualizer_exe.py"
