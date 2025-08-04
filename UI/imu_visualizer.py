@@ -1,161 +1,223 @@
+"""Dash UI – multi-algorithm launcher & viewer for IMU logs."""
+from __future__ import annotations
+
+import glob
+import logging
+import os
 import pathlib
+import signal
+import subprocess
+import sys
+import threading
+import time
+from typing import Dict, Any
 
 import dash
-from dash import dcc, html
-from dash.dependencies import Output, Input, State
+from dash import dcc, html, callback, Output, Input, State
 import pandas as pd
 import plotly.graph_objects as go
 import webbrowser
-import threading
-import glob
-import os
 
-# Automatically open the browser
-def open_browser():
-    webbrowser.get("windows-default").open("http://localhost:8050")
+# -------------------------------------------------------------------
+# Config & paths
+# -------------------------------------------------------------------
+BASE_DIR = pathlib.Path(__file__).resolve().parent.parent
+LISTENER_DIR = BASE_DIR / "device_listener"
+LOG_DIR = BASE_DIR / "IMU_positions_exp"
+LOG_DIR.mkdir(exist_ok=True)
 
-threading.Timer(1, open_browser).start()
+IS_WINDOWS = os.name == "nt"
+PAUSE_SIG = signal.CTRL_BREAK_EVENT if IS_WINDOWS else signal.SIGUSR1
+STOP_SIG = signal.SIGINT
+COLOR_CYCLE = [
+    "#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd",
+    "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22", "#17becf",
+]
 
-# Define the Dash app
+# -------------------------------------------------------------------
+# Utils for process handling
+# -------------------------------------------------------------------
+
+def spawn_listener(script: pathlib.Path, color: str) -> subprocess.Popen:
+    env = os.environ.copy()
+    env["LOG_TAG"] = script.stem
+    cmd = [sys.executable, str(script)]
+    flags = subprocess.CREATE_NEW_PROCESS_GROUP if IS_WINDOWS else 0
+    return subprocess.Popen(cmd, env=env, creationflags=flags)
+
+
+def send(pid: int, sig: int):
+    try:
+        if IS_WINDOWS and sig == signal.CTRL_BREAK_EVENT:
+            os.kill(pid, signal.CTRL_BREAK_EVENT)
+        else:
+            os.kill(pid, sig)
+    except ProcessLookupError:
+        pass
+
+# -------------------------------------------------------------------
+# Discover available algorithms automatically
+# -------------------------------------------------------------------
+ALGO_FILES = sorted(LISTENER_DIR.glob("real_time*.py"))
+ALGO_OPTIONS = [{"label": f.stem, "value": f.stem} for f in ALGO_FILES]
+FILE_FROM_STEM = {f.stem: f for f in ALGO_FILES}
+
+# -------------------------------------------------------------------
+# Dash app
+# -------------------------------------------------------------------
+logging.getLogger("werkzeug").setLevel(logging.ERROR)
 app = dash.Dash(__name__)
-app.title = 'Live 3D IMU Plot'
 
-# App layout with hidden state store
-app.layout = html.Div([
-    html.H2("Live IMU Trajectory Viewer"),
-    dcc.RadioItems(
-        id='plot-mode',
-        options=[
-            {'label': '2-D', 'value': '2d'},
-            {'label': '3-D', 'value': '3d'},
-        ],
-        value='2d',
-        inline=True,
-        style={'marginBottom': '10px'}
-    ),
-    dcc.Graph(id='live-3d-plot'),
-    dcc.Store(id='csv-state', data={
-        'path': None,
-        'pos': 0,
-        'header': None,
-        'accum': {'X[m]': [], 'Y[m]': [], 'Z[m]': []}
-    }),
-    dcc.Interval(id='interval-component', interval=2000, n_intervals=0)
-])
+# auto open browser
+threading.Timer(1, lambda: webbrowser.open_new("http://localhost:8050")).start()
 
-def read_new_data(state):
-    # Find the latest CSV file matching pattern
-    base_dir = pathlib.Path(__file__).resolve().parent.parent  # project root
-    csv_candidates = glob.glob(str(base_dir / "IMU_positions_exp" / "IMU_positions_*.csv"))
-    # print(csv_candidates)
-    if not csv_candidates:
-        return state, None
-    path = max(csv_candidates, key=os.path.getmtime)
-
-    # Initialize header and accumulated data on first load
-    if state['path'] != path:
-        state['path'] = path
-        state['pos'] = 0
-        with open(path, 'r') as f:
-            header_line = f.readline().strip().split(',')
-        state['header'] = header_line
-        state['accum'] = {col: [] for col in header_line}
-
-    new_rows = []
-    with open(state['path'], 'r') as f:
-        f.seek(state['pos'])
-        if state['pos'] == 0:
-            # Skip header row
-            f.readline()
-        for line in f:
-            new_rows.append(line.strip().split(','))
-        # Update file pointer position
-        state['pos'] = f.tell()
-
-    if not new_rows:
-        return state, None
-
-    # Convert new rows to DataFrame
-    df_new = pd.DataFrame(new_rows, columns=state['header']).astype(float)
-    # Update accumulated data
-    for col in state['header']:
-        state['accum'][col].extend(df_new[col].tolist())
-
-    return state, df_new
-
-# Update the graph callback
-@app.callback(
-    Output('live-3d-plot', 'figure'),
-    Output('csv-state', 'data'),
-    Input('interval-component', 'n_intervals'),
-    Input('plot-mode', 'value'),
-    State('csv-state', 'data'),
-    State('live-3d-plot', 'relayoutData')
+app.layout = html.Div(
+    [
+        html.H3("IMU Multi-Algorithm Visualizer"),
+        dcc.Checklist(id="algos", options=ALGO_OPTIONS, value=[], inline=True),
+        html.Button("Start selected", id="btn-start"),
+        html.Button("Pause/Resume", id="btn-pause", disabled=True),
+        html.Button("Restart", id="btn-restart", disabled=True),
+        html.Span(id="status-span", style={"marginLeft": "1rem"}),
+        html.Hr(),
+        dcc.RadioItems(id="plot-mode", options=[{"label": "2-D", "value": "2d"}, {"label": "3-D", "value": "3d"}], value="2d", inline=True),
+        dcc.Graph(id="live-plot", style={"height": "650px"}),
+        dcc.Interval(id="tick", interval=1000, n_intervals=0),  # 1 Hz refresh
+        dcc.Store(id="proc-store", data={}),
+        dcc.Store(id="csv-cache", data={}),
+    ]
 )
-def update_graph(n, mode, state_data, relayout_data):
-    # Read only new data from CSV
-    state, df_new = read_new_data(state_data.copy())
-    # If no new rows and not first interval, keep existing figure
-    if df_new is None and n > 0:
-        return dash.no_update, state
 
-    # Create DataFrame from all accumulated data
-    df_accum = pd.DataFrame(state['accum'])
-    x, y, z = df_accum['X[m]'], df_accum['Y[m]'], df_accum['Z[m]']
+# -------------------------------------------------------------------
+# Callback: process control
+# -------------------------------------------------------------------
 
-    if mode == '3d':
-        # Preserve camera position if user rotated the view
-        camera = None
-        if isinstance(relayout_data, dict):
-            for key, val in relayout_data.items():
-                if key.startswith('scene.camera'):
-                    camera = val
-                    break
-        if camera is None:
-            camera = dict(eye=dict(x=1.5, y=1.5, z=1.5))
+@callback(
+    Output("proc-store", "data"),
+    Output("btn-pause", "disabled"),
+    Output("btn-restart", "disabled"),
+    Output("status-span", "children"),
+    Output("status-span", "style"),
+    Input("btn-start", "n_clicks"),
+    Input("btn-pause", "n_clicks"),
+    Input("btn-restart", "n_clicks"),
+    State("algos", "value"),
+    State("proc-store", "data"),
+    prevent_initial_call=True,
+)
 
-        fig = go.Figure(data=[go.Scatter3d(
-            x=x, y=y, z=z,
-            mode='lines+markers',
-            line=dict(color='blue', width=4),
-            marker=dict(size=2)
-        )])
-        fig.update_layout(
-            scene=dict(
-                xaxis_title='X (m)',
-                yaxis_title='Y (m)',
-                zaxis_title='Z (m)',
-                camera=camera
-            ),
-            margin=dict(l=0, r=0, b=0, t=40),
-            height=700,
-            showlegend=False
-        )
-    else:
-        fig = go.Figure(data=[go.Scatter(
-            x=x, y=y,
-            mode='lines+markers',
-            line=dict(color='blue', width=3),
-            marker=dict(size=3)
-        )])
-        # Preserve axis ranges if zoomed
-        if isinstance(relayout_data, dict):
-            xr = relayout_data.get('xaxis.range')
-            yr = relayout_data.get('yaxis.range')
-            if xr:
-                fig.update_xaxes(range=xr)
-            if yr:
-                fig.update_yaxes(range=yr)
-        fig.update_layout(
-            xaxis_title='X (m)',
-            yaxis_title='Y (m)',
-            margin=dict(l=40, r=20, b=40, t=40),
-            height=600,
-            showlegend=False
-        )
+def control(start, pause, restart, selected_algos, store):
+    ctx = dash.callback_context.triggered_id
+    store = store or {}
 
-    return fig, state
+    # helper to build status
+    def build_status(st):
+        color = {"Running": "green", "Paused": "goldenrod", "Stopped": "silver"}[st]
+        return st, {"color": color, "fontWeight": "bold"}
 
-# Run the server
-if __name__ == '__main__':
+    # START -----------------------------------------------------------------
+    if ctx == "btn-start":
+        for stem in selected_algos:
+            if stem in store:  # already running
+                continue
+            color = COLOR_CYCLE[len(store) % len(COLOR_CYCLE)]
+            proc = spawn_listener(FILE_FROM_STEM[stem], color)
+            store[stem] = {"pid": proc.pid, "color": color, "paused": False}
+        btn_disable = len(store) == 0
+        return store, btn_disable, btn_disable, *build_status("Running" if store else "Stopped")
+
+    # PAUSE/RESUME -----------------------------------------------------------
+    if ctx == "btn-pause" and store:
+        # toggle all
+        any_paused = any(v["paused"] for v in store.values())
+        new_state = not any_paused
+        for v in store.values():
+            send(v["pid"], PAUSE_SIG)
+            v["paused"] = new_state
+        status = "Paused" if new_state else "Running"
+        return store, False, False, *build_status(status)
+
+    # RESTART ----------------------------------------------------------------
+    if ctx == "btn-restart" and store:
+        for stem, info in store.items():
+            send(info["pid"], STOP_SIG)
+            time.sleep(0.5)
+            proc = spawn_listener(FILE_FROM_STEM[stem], info["color"])
+            info["pid"] = proc.pid
+            info["paused"] = False
+        return store, False, False, *build_status("Running")
+
+    # default
+    status = "Paused" if any(v.get("paused") for v in store.values()) else ("Running" if store else "Stopped")
+    return store, dash.no_update, dash.no_update, *build_status(status)
+
+# -------------------------------------------------------------------
+# CSV incremental reader per algorithm
+# -------------------------------------------------------------------
+
+def read_algo(tag: str, cache_entry: Dict[str, Any]):
+    pattern = str(LOG_DIR / f"{tag}_IMU_positions_*.csv")
+    try:
+        latest = max(glob.glob(pattern), key=os.path.getmtime)
+    except ValueError:
+        return cache_entry, None
+
+    if cache_entry.get("path") != latest:
+        cache_entry = {"path": latest, "pos": 0, "header": None, "data": {}}
+
+    with open(latest, "r") as f:
+        if cache_entry["pos"] == 0:
+            cache_entry["header"] = f.readline().strip().split(',')
+            cache_entry["data"] = {c: [] for c in cache_entry["header"]}
+            cache_entry["pos"] = f.tell()
+        f.seek(cache_entry["pos"])
+        lines = f.readlines()
+        cache_entry["pos"] = f.tell()
+
+    if not lines:
+        return cache_entry, None
+    df = pd.DataFrame([l.strip().split(',') for l in lines], columns=cache_entry["header"]).astype(float)
+    for c in cache_entry["header"]:
+        cache_entry["data"][c].extend(df[c].tolist())
+    return cache_entry, df
+
+# -------------------------------------------------------------------
+# Plot callback
+# -------------------------------------------------------------------
+
+@callback(
+    Output("live-plot", "figure"),
+    Output("csv-cache", "data"),
+    Input("tick", "n_intervals"),
+    Input("plot-mode", "value"),
+    State("proc-store", "data"),
+    State("csv-cache", "data"),
+    State("live-plot", "relayoutData"),
+)
+
+def refresh(_, mode, proc_store, cache, relayout):
+    cache = cache or {}
+    fig = go.Figure()
+
+    if not proc_store:
+        return fig, cache
+
+    for stem, info in proc_store.items():
+        cache_entry = cache.get(stem, {})
+        cache_entry, _ = read_algo(stem, cache_entry)
+        cache[stem] = cache_entry
+        if not cache_entry.get("data"):
+            continue
+        df = pd.DataFrame(cache_entry["data"])
+        x, y, z = df["X[m]"], df["Y[m]"], df["Z[m]"]
+        if mode == "3d":
+            fig.add_trace(go.Scatter3d(x=x, y=y, z=z, mode="lines", line=dict(color=info["color"]), name=stem))
+        else:
+            fig.add_trace(go.Scatter(x=x, y=y, mode="lines", line=dict(color=info["color"]), name=stem))
+
+    fig.update_layout(margin=dict(l=40, r=20, b=40, t=40))
+    return fig, cache
+
+# -------------------------------------------------------------------
+if __name__ == "__main__":
     app.run()

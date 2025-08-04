@@ -5,6 +5,7 @@ from collections import deque
 import imufusion
 from datetime import datetime
 import signal, sys, threading
+import os
 
 # Active x-IMU3 connection object – can switch from USB to Bluetooth at runtime
 current_connection = None
@@ -265,7 +266,9 @@ if __name__ == '__main__':
     acceleration = numpy.empty((1, 3))
     #create file for positions
     timestamp = datetime.now().strftime("%d_%m_%Y-%H_%M_%S")
-    file_path = f"IMU_positions_exp/IMU_positions_{timestamp}.csv"
+    tag = os.getenv("LOG_TAG", "")
+    prefix = f"{tag}_" if tag else ""
+    file_path = f"IMU_positions_exp/{prefix}IMU_positions_{timestamp}.csv"
     write_headline_to_csv(file_path, ['Time from start[s]', 'X[m]', 'Y[m]', 'Z[m]'])
 
     start_recording()
