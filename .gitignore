@@ -29,6 +29,8 @@ IMU_positions_exp/*
 /IMU_positions_exp/
 # Any arbitrary CSV result files
 *.csv
+*.png
+*.jpg
 
 # Dash server cache (if ever enabled)
 *.map
