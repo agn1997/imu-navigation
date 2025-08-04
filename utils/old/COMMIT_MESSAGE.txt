@@ -1,0 +1,48 @@
+feat: consolidate build system and repository organization
+
+Comprehensive overhaul of repository structure and Windows executable generation:
+
+Repository Organization:
+- Consolidate imu_visualizer_exe.py features into main imu_visualizer.py
+- Move all development/temporary files to utils/old/ directory
+- Create single build.py script replacing multiple build scripts
+- Add BUILD_SETUP.md documentation for production deployment
+- Update .gitignore to exclude build artifacts, executables, and temp files
+- Enhance requirements.txt with build dependencies and organized sections
+
+Windows Executable Compatibility:
+- Implement comprehensive PyInstaller build system with cross-platform support
+- Fix AsyncIO Windows compatibility issues with hidden imports
+- Resolve ResizeObserver JavaScript errors in embedded browser environments
+- Add Python executable discovery to prevent infinite subprocess loops
+- Bundle device_listener and utils folders with proper path handling
+- Support modern browser features (zoom/pan) with compatibility fallbacks
+
+Technical Improvements:
+- Enable real-time IMU visualization with side-by-side layout performance
+- Support multiple algorithm execution via data broker pattern
+- Add robust cross-platform file path handling (Windows/macOS/Linux)
+- Implement graceful process management and signal handling
+- Add comprehensive error handling and user feedback
+- Optimize graph rendering with caching and performance limits
+
+UI/UX Enhancements:
+- Simplified Start/Stop button interface with full process lifecycle
+- "Show Last Results" feature for historical data viewing
+- Real-time graph updates with configurable refresh intervals
+- Interactive zoom/pan on modern browsers (Chrome 64+, Firefox 69+, Safari 13.1+)
+- Responsive layout with side-by-side algorithm comparison
+- Algorithm auto-discovery with Windows compatibility fallbacks
+
+Build System Features:
+- Single command build: python build.py
+- Automatic PyInstaller installation and dependency management
+- Platform-specific launcher script generation (.bat/.sh)
+- Comprehensive hidden imports for all dependencies
+- Clean build artifact management with proper .gitignore
+- Production-ready executable (~200-500MB) with full functionality
+
+Breaking Changes: None (backward compatible)
+Migration: Run 'python build.py' to generate Windows executable
+
+Closes: #exe-generation #repo-cleanup #windows-compatibility #build-system

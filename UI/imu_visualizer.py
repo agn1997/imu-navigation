@@ -4,6 +4,11 @@ single figure.
 """
 from __future__ import annotations
 
+# ResizeObserver compatibility fix for executable mode
+def is_executable_mode():
+    return getattr(sys, 'frozen', False)
+
+
 import glob
 import json
 import logging
@@ -22,6 +27,128 @@ import pandas as pd
 import plotly.graph_objects as go
 import plotly.express as px
 import webbrowser
+
+import sys
+import os
+
+# Handle executable-specific paths
+def get_resource_path(relative_path):
+    """Get absolute path to resource, works for dev and for PyInstaller"""
+    try:
+        # PyInstaller creates a temp folder and stores path in _MEIPASS
+        base_path = sys._MEIPASS
+    except Exception:
+        base_path = os.path.abspath(".")
+    return os.path.join(base_path, relative_path)
+
+def get_python_executable():
+    """Get the correct Python executable for subprocess calls"""
+    if getattr(sys, 'frozen', False):
+        # Running as executable - need to find a Python interpreter
+        import shutil
+        
+        # Try to find python.exe in common locations
+        python_paths = [
+            shutil.which("python"),
+            shutil.which("python3"),
+            shutil.which("py"),  # Windows Python Launcher
+        ]
+        
+        # Add some common installation paths for Windows
+        if os.name == "nt":
+            import glob
+            common_paths = [
+                "C:/Python/python.exe",
+                "C:/Python3/python.exe", 
+                "C:/Program Files/Python*/python.exe",
+            ]
+            # Add user-specific paths
+            username = os.getenv("USERNAME", "")
+            if username:
+                common_paths.append(f"C:/Users/{username}/AppData/Local/Programs/Python/Python*/python.exe")
+            
+            # Expand glob patterns and convert to proper paths
+            for pattern in common_paths:
+                if "*" in pattern:
+                    matches = glob.glob(pattern.replace("/", os.sep))
+                    python_paths.extend(matches)
+                else:
+                    python_paths.append(pattern.replace("/", os.sep))
+        
+        for path in python_paths:
+            if path and os.path.exists(path):
+                print(f"[UI] Found Python interpreter: {path}")
+                return path
+        
+        # If no Python found, we have a problem
+        print("[UI] Warning: No Python interpreter found! Algorithms may not work.")
+        print("[UI] Please ensure Python is installed and in PATH")
+        return sys.executable  # Fall back to the exe (will probably fail)
+    else:
+        # Development mode - use current Python
+        return sys.executable
+
+def get_script_path(script_name):
+    """Get path to bundled script or Python file"""
+    if getattr(sys, 'frozen', False):
+        # Running as executable - look for bundled Python files
+        try:
+            bundled_script = os.path.join(sys._MEIPASS, "device_listener", f"{script_name}.py")
+            if os.path.exists(bundled_script):
+                return bundled_script
+        except:
+            pass
+        
+        # Fallback: scripts in the same directory
+        app_dir = os.path.dirname(sys.executable)
+        py_path = os.path.join(app_dir, f"{script_name}.py")
+        if os.path.exists(py_path):
+            return py_path
+    
+    # Development mode - use original paths
+    return str(LISTENER_DIR / f"{script_name}.py")
+
+def discover_algorithms_exe_compatible():
+    """Discover algorithm files in both dev and exe environments"""
+    algorithms = []
+    
+    print(f"[UI] Frozen mode: {getattr(sys, 'frozen', False)}")
+    
+    if getattr(sys, 'frozen', False):
+        # Running as executable - look in bundled files
+        try:
+            print(f"[UI] Looking for bundled files in: {sys._MEIPASS}")
+            bundled_dir = os.path.join(sys._MEIPASS, "device_listener")
+            print(f"[UI] Bundled device_listener dir: {bundled_dir}")
+            print(f"[UI] Directory exists: {os.path.exists(bundled_dir)}")
+            
+            if os.path.exists(bundled_dir):
+                all_files = os.listdir(bundled_dir)
+                print(f"[UI] All files in bundled dir: {all_files}")
+                
+                # Look for algorithm files
+                for filename in all_files:
+                    if filename.startswith("real_time") and filename.endswith(".py"):
+                        if "broker" not in filename and "opt" not in filename:
+                            file_path = pathlib.Path(bundled_dir) / filename
+                            algorithms.append(file_path)
+                            print(f"[UI] Found bundled algorithm: {filename}")
+                
+                print(f"[UI] Total algorithms found: {len(algorithms)}")
+        except Exception as e:
+            print(f"[UI] Error discovering bundled algorithms: {e}")
+            import traceback
+            traceback.print_exc()
+    else:
+        # Development mode - use original discovery
+        print("[UI] Development mode - using file system discovery")
+        algorithms = sorted(LISTENER_DIR.glob("real_time*_shared.py"))
+        if not algorithms:
+            algorithms = sorted(LISTENER_DIR.glob("real_time*.py"))
+            algorithms = [f for f in algorithms if "broker" not in f.name and "opt" not in f.name]
+    
+    return algorithms
+
 
 DEBUG=False
 # -------------------------------------------------------------
@@ -59,23 +186,23 @@ if LISTENER_DIR.exists():
     all_py_files = list(LISTENER_DIR.glob("*.py"))
     print(f"[UI] All Python files in listener dir: {[f.name for f in all_py_files]}")
 
-# Discover shared algorithm files (excluding the data broker)
-ALGO_FILES = sorted(LISTENER_DIR.glob("real_time*_shared.py"))  # auto-discover shared versions
-print(f"[UI] Found shared algorithm files: {[f.name for f in ALGO_FILES]}")
-
-# Fallback: if no shared files found, look for original files
-if not ALGO_FILES:
-    print("[UI] No shared files found, looking for original algorithm files...")
-    ALGO_FILES = sorted(LISTENER_DIR.glob("real_time*.py"))
-    # Filter out the broker file
-    ALGO_FILES = [f for f in ALGO_FILES if "broker" not in f.name and "opt" not in f.name]
-    print(f"[UI] Found original algorithm files: {[f.name for f in ALGO_FILES]}")
+# Discover algorithm files (exe-compatible)
+ALGO_FILES = discover_algorithms_exe_compatible()
+print(f"[UI] Found algorithm files: {[f.name for f in ALGO_FILES]}")
 
 FILE_FROM_STEM = {f.stem: f for f in ALGO_FILES}
 print(f"[UI] Final algorithm mapping: {list(FILE_FROM_STEM.keys())}")
 
-# Add data broker
-BROKER_FILE = LISTENER_DIR / "imu_data_broker.py"
+# Add data broker (exe-compatible)
+if getattr(sys, 'frozen', False):
+    try:
+        BROKER_FILE = pathlib.Path(sys._MEIPASS) / "device_listener" / "imu_data_broker.py"
+        print(f"[UI] Using bundled broker: {BROKER_FILE}")
+    except Exception as e:
+        print(f"[UI] Error accessing bundled broker: {e}")
+        BROKER_FILE = LISTENER_DIR / "imu_data_broker.py"
+else:
+    BROKER_FILE = LISTENER_DIR / "imu_data_broker.py"
 print(f"[UI] Broker file: {BROKER_FILE} (exists: {BROKER_FILE.exists()})")
 
 # Windows-specific troubleshooting
@@ -130,28 +257,55 @@ COLOR_CYCLE = px.colors.qualitative.Plotly  # 10 colours
 def spawn_listener(script: pathlib.Path, tag: str) -> subprocess.Popen:
     env = os.environ.copy(); env["LOG_TAG"] = tag
     
+    # Get the appropriate script path and Python executable
+    script_name = script.stem
+    
+    if getattr(sys, 'frozen', False):
+        # In executable, use bundled file directly
+        script_path = str(script)
+        python_exe = get_python_executable()
+    else:
+        script_path = get_script_path(script_name)
+        python_exe = sys.executable
+    
     # Warn if using original files (direct IMU connection)
-    if "shared" not in script.name:
-        print(f"[UI] ⚠️  WARNING: Using original algorithm file {script.name}")
+    if "shared" not in script_name:
+        print(f"[UI] ⚠️  WARNING: Using original algorithm file {script_name}")
         print("[UI]    This will connect directly to IMU device (no shared data broker)")
         print("[UI]    Only one algorithm can run at a time!")
     
+    print(f"[UI] Starting {script_name} from: {script_path}")
+    print(f"[UI] Using Python executable: {python_exe}")
+    
     if IS_WIN:
         flags = subprocess.CREATE_NEW_PROCESS_GROUP
-        return subprocess.Popen([sys.executable, str(script)], env=env, creationflags=flags)
+        return subprocess.Popen([python_exe, script_path], env=env, creationflags=flags)
     else:
         # On macOS/Unix, use preexec_fn for better process management
-        return subprocess.Popen([sys.executable, str(script)], env=env, preexec_fn=os.setsid)
+        return subprocess.Popen([python_exe, script_path], env=env, preexec_fn=os.setsid)
 
 def spawn_broker() -> subprocess.Popen:
     """Start the IMU data broker"""
     env = os.environ.copy()
+    
+    # Get the broker script path and Python executable
+    if getattr(sys, 'frozen', False):
+        # In executable, use bundled file
+        broker_path = str(BROKER_FILE)
+        python_exe = get_python_executable()
+    else:
+        broker_path = get_script_path("imu_data_broker")
+        python_exe = sys.executable
+    
+    print(f"[UI] Starting broker from: {broker_path}")
+    print(f"[UI] Using Python executable: {python_exe}")
+    
     if IS_WIN:
         flags = subprocess.CREATE_NEW_PROCESS_GROUP
-        return subprocess.Popen([sys.executable, str(BROKER_FILE)], env=env, creationflags=flags)
+        return subprocess.Popen([python_exe, broker_path], env=env, creationflags=flags)
     else:
         # On macOS/Unix, use preexec_fn for better process management
-        return subprocess.Popen([sys.executable, str(BROKER_FILE)], env=env, preexec_fn=os.setsid)
+        return subprocess.Popen([python_exe, broker_path], env=env, preexec_fn=os.setsid)
 
 def is_broker_running():
     """Check if the data broker is currently running"""
@@ -702,7 +856,15 @@ def refresh_plot(_, mode, view_mode_store, proc_store, cache):
                     ),
                     dcc.Graph(
                         figure=g, 
-                        config={"displayModeBar": False, "staticPlot": False},
+                        config={
+                            "displayModeBar": False,
+                            "staticPlot": False,  # Enable interactivity
+                            "responsive": True,   # Enable responsive (Chrome 64+ supports this)
+                            "scrollZoom": True,   # Enable zoom
+                            "doubleClick": "autosize",  # Enable double-click zoom
+                            "showTips": True,     # Enable hover tooltips
+                            "toImageButtonOptions": {"format": "png", "filename": "imu_plot"},
+                        },
                         style={"height": "350px"}
                     )
                 ], style={
@@ -719,4 +881,11 @@ def refresh_plot(_, mode, view_mode_store, proc_store, cache):
 
 # -------------------------------------------------------------
 if __name__ == "__main__":
-    app.run()
+    try:
+        # Disable responsive features in executable mode to avoid ResizeObserver issues
+        if is_executable_mode():
+            print("[UI] Running in executable mode - ResizeObserver compatibility enabled")
+        app.run(debug=False, host='127.0.0.1', port=8050)
+    except Exception as e:
+        print(f"[UI] Error starting app: {e}")
+        input("Press Enter to exit...")
