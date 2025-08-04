@@ -23,6 +23,7 @@ import plotly.graph_objects as go
 import plotly.express as px
 import webbrowser
 
+DEBUG=False
 # -------------------------------------------------------------
 # Paths & discovery
 # -------------------------------------------------------------
@@ -31,12 +32,71 @@ LISTENER_DIR = BASE_DIR / "device_listener"
 LOG_DIR = BASE_DIR / "IMU_positions_exp"
 LOG_DIR.mkdir(exist_ok=True)
 
+# Debug: Print paths for troubleshooting
+print(f"[UI] Base directory: {BASE_DIR}")
+print(f"[UI] Listener directory: {LISTENER_DIR}")
+print(f"[UI] Listener directory exists: {LISTENER_DIR.exists()}")
+
+# List all Python files in listener directory for debugging
+if LISTENER_DIR.exists():
+    all_py_files = list(LISTENER_DIR.glob("*.py"))
+    print(f"[UI] All Python files in listener dir: {[f.name for f in all_py_files]}")
+
 # Discover shared algorithm files (excluding the data broker)
 ALGO_FILES = sorted(LISTENER_DIR.glob("real_time*_shared.py"))  # auto-discover shared versions
+print(f"[UI] Found shared algorithm files: {[f.name for f in ALGO_FILES]}")
+
+# Fallback: if no shared files found, look for original files
+if not ALGO_FILES:
+    print("[UI] No shared files found, looking for original algorithm files...")
+    ALGO_FILES = sorted(LISTENER_DIR.glob("real_time*.py"))
+    # Filter out the broker file
+    ALGO_FILES = [f for f in ALGO_FILES if "broker" not in f.name and "opt" not in f.name]
+    print(f"[UI] Found original algorithm files: {[f.name for f in ALGO_FILES]}")
+
 FILE_FROM_STEM = {f.stem: f for f in ALGO_FILES}
+print(f"[UI] Final algorithm mapping: {list(FILE_FROM_STEM.keys())}")
 
 # Add data broker
 BROKER_FILE = LISTENER_DIR / "imu_data_broker.py"
+print(f"[UI] Broker file: {BROKER_FILE} (exists: {BROKER_FILE.exists()})")
+
+# Windows-specific troubleshooting
+if os.name == "nt" and not ALGO_FILES:
+    print("\n[UI] ⚠️  WINDOWS TROUBLESHOOTING:")
+    print("   - Make sure you're running from the correct directory")
+    print("   - Check that shared algorithm files exist:")
+    print("     * device_listener/real_time_shared.py")
+    print("     * device_listener/real_time_new_alg_shared.py")
+    print("     * device_listener/imu_data_broker.py")
+    print(f"   - Current working directory: {os.getcwd()}")
+    print(f"   - Script location: {__file__}")
+    
+    # Check if we're in the right place by looking for device_listener folder
+    current_dir = pathlib.Path.cwd()
+    device_listener_exists = (current_dir / "device_listener").exists()
+    ui_folder_exists = (current_dir / "UI").exists()
+    
+    print(f"   - device_listener/ folder exists: {device_listener_exists}")
+    print(f"   - UI/ folder exists: {ui_folder_exists}")
+    
+    if not device_listener_exists:
+        print("   ❌ You need to run this from the project root directory!")
+        print("   💡 Try: cd /path/to/air-navigator && python UI/imu_visualizer.py")
+
+if not ALGO_FILES:
+    print("\n[UI] 🔧 QUICK FIX: Creating placeholder options with original files if available...")
+    # Emergency fallback - look for any real_time files
+    emergency_files = list(LISTENER_DIR.glob("real_time.py")) + list(LISTENER_DIR.glob("real_time_new_alg.py"))
+    if emergency_files:
+        ALGO_FILES = emergency_files
+        FILE_FROM_STEM = {f.stem: f for f in ALGO_FILES}
+        print(f"[UI] ✅ Using emergency fallback files: {[f.name for f in ALGO_FILES]}")
+        print("[UI] ⚠️  Note: These will try to connect directly to IMU (only one can run at a time)")
+    else:
+        print("[UI] ❌ No algorithm files found at all!")
+
+print(f"[UI] Final status: {len(ALGO_FILES)} algorithm(s) available")
 
 # -------------------------------------------------------------
 # Runtime constants
@@ -52,6 +112,13 @@ COLOR_CYCLE = px.colors.qualitative.Plotly  # 10 colours
 
 def spawn_listener(script: pathlib.Path, tag: str) -> subprocess.Popen:
     env = os.environ.copy(); env["LOG_TAG"] = tag
+    
+    # Warn if using original files (direct IMU connection)
+    if "shared" not in script.name:
+        print(f"[UI] ⚠️  WARNING: Using original algorithm file {script.name}")
+        print("[UI]    This will connect directly to IMU device (no shared data broker)")
+        print("[UI]    Only one algorithm can run at a time!")
+    
     if IS_WIN:
         flags = subprocess.CREATE_NEW_PROCESS_GROUP
         return subprocess.Popen([sys.executable, str(script)], env=env, creationflags=flags)
@@ -112,10 +179,14 @@ app.layout = html.Div(
             html.H5("Select Algorithms to Run:", style={"marginBottom": "10px", "fontWeight": "bold"}),
             dcc.Checklist(
                 id="algos-check",
-                options=[{"label": f.stem.replace("_", " ").title(), "value": f.stem} for f in ALGO_FILES],
+                options=[{"label": f.stem.replace("_", " ").title(), "value": f.stem} for f in ALGO_FILES] if ALGO_FILES else [{"label": "No algorithms found", "value": "none", "disabled": True}],
                 value=[],
                 inline=True,
                 style={"fontSize": "16px", "marginBottom": "15px"}
+            ),
+            html.P(
+                f"Found {len(ALGO_FILES)} algorithm(s)" if ALGO_FILES else "⚠️ No algorithm files found! Check that shared algorithm files exist in device_listener/",
+                style={"fontSize": "12px", "color": "#dc3545" if not ALGO_FILES else "#28a745", "fontStyle": "italic", "marginBottom": "5px"}
             ),
         ], style={"backgroundColor": "#f8f9fa", "padding": "15px", "borderRadius": "8px", "marginBottom": "20px"}),
         html.Div([
@@ -195,18 +266,27 @@ def manage(start_clicks, stop_clicks, show_last_clicks, selected, store, broker_
         time.sleep(0.5)  # Give processes time to stop
         
         # Validate selection
-        if not selected:
-            return {}, {}, False, True, False, "No algorithms selected", {"color": "white", "backgroundColor": "#ffc107"}, {"mode": "live"}
+        if not selected or not ALGO_FILES:
+            if not ALGO_FILES:
+                return {}, {}, False, True, False, "No algorithms available", {"color": "white", "backgroundColor": "#dc3545"}, {"mode": "live"}
+            else:
+                return {}, {}, False, True, False, "No algorithms selected", {"color": "white", "backgroundColor": "#ffc107"}, {"mode": "live"}
         
-        # Start broker first
-        try:
-            broker_proc = spawn_broker()
-            broker_store = {"pid": broker_proc.pid, "running": True}
-            time.sleep(2)  # Give broker time to start up
-            print("[UI] Started data broker")
-        except Exception as e:
-            print(f"[UI] Failed to start broker: {e}")
-            return {}, {}, False, True, False, "Error starting broker", {"color": "white", "backgroundColor": "#dc3545"}, {"mode": "live"}
+        # Start broker first (only if using shared algorithms)
+        using_shared_algorithms = any("shared" in stem for stem in selected)
+        
+        if using_shared_algorithms:
+            try:
+                broker_proc = spawn_broker()
+                broker_store = {"pid": broker_proc.pid, "running": True}
+                time.sleep(2)  # Give broker time to start up
+                print("[UI] Started data broker")
+            except Exception as e:
+                print(f"[UI] Failed to start broker: {e}")
+                return {}, {}, False, True, False, "Error starting broker", {"color": "white", "backgroundColor": "#dc3545"}, {"mode": "live"}
+        else:
+            print("[UI] Skipping broker (using original algorithms with direct IMU connection)")
+            broker_store = {}
         
         # Start selected algorithms
         for stem in selected:
@@ -273,7 +353,8 @@ def find_latest_historical_files():
             # Get the most recent file
             latest_file = max(matching_files, key=os.path.getmtime)
             historical_files[stem] = latest_file
-            print(f"[UI] Found historical data for {stem}: {latest_file.name}")
+            if DEBUG:
+                print(f"[UI] Found historical data for {stem}: {latest_file.name}")
     
     return historical_files
 
