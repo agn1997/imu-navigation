@@ -52,6 +52,41 @@ def get_resource_path(relative_path):
         base_path = os.path.abspath(".")
     return os.path.join(base_path, relative_path)
 
+def get_python_executable():
+    """Get the correct Python executable for subprocess calls"""
+    if getattr(sys, 'frozen', False):
+        # Running as executable - need to find a Python interpreter
+        import shutil
+        
+        # Try to find python.exe in common locations
+        python_paths = [
+            shutil.which("python"),
+            shutil.which("python3"),
+            shutil.which("py"),  # Windows Python Launcher
+        ]
+        
+        # Add some common installation paths
+        if os.name == "nt":  # Windows
+            python_paths.extend([
+                r"C:\Python\python.exe",
+                r"C:\Python3\python.exe", 
+                r"C:\Program Files\Python\python.exe",
+                r"C:\Users\{}\AppData\Local\Programs\Python\Python*\python.exe".format(os.getenv("USERNAME", "")),
+            ])
+        
+        for path in python_paths:
+            if path and os.path.exists(path):
+                print(f"[UI] Found Python interpreter: {path}")
+                return path
+        
+        # If no Python found, we have a problem
+        print("[UI] ⚠️  No Python interpreter found! Algorithms may not work.")
+        print("[UI] Please ensure Python is installed and in PATH")
+        return sys.executable  # Fall back to the exe (will probably fail)
+    else:
+        # Development mode - use current Python
+        return sys.executable
+
 def get_script_path(script_name):
     """Get path to bundled script or Python file"""
     if getattr(sys, 'frozen', False):
@@ -177,14 +212,16 @@ print(f"[UI] Broker file: {BROKER_FILE} (exists: {BROKER_FILE.exists()})")'''
     new_spawn = '''def spawn_listener(script: pathlib.Path, tag: str) -> subprocess.Popen:
     env = os.environ.copy(); env["LOG_TAG"] = tag
     
-    # Get the appropriate script path
+    # Get the appropriate script path and Python executable
     script_name = script.stem
     
     if getattr(sys, 'frozen', False):
         # In executable, use bundled file directly
         script_path = str(script)
+        python_exe = get_python_executable()
     else:
         script_path = get_script_path(script_name)
+        python_exe = sys.executable
     
     # Warn if using original files (direct IMU connection)
     if "shared" not in script_name:
@@ -193,13 +230,14 @@ print(f"[UI] Broker file: {BROKER_FILE} (exists: {BROKER_FILE.exists()})")'''
         print("[UI]    Only one algorithm can run at a time!")
     
     print(f"[UI] Starting {script_name} from: {script_path}")
+    print(f"[UI] Using Python executable: {python_exe}")
     
     if IS_WIN:
         flags = subprocess.CREATE_NEW_PROCESS_GROUP
-        return subprocess.Popen([sys.executable, script_path], env=env, creationflags=flags)
+        return subprocess.Popen([python_exe, script_path], env=env, creationflags=flags)
     else:
         # On macOS/Unix, use preexec_fn for better process management
-        return subprocess.Popen([sys.executable, script_path], env=env, preexec_fn=os.setsid)'''
+        return subprocess.Popen([python_exe, script_path], env=env, preexec_fn=os.setsid)'''
     
     content = content.replace(old_spawn, new_spawn)
     
@@ -218,21 +256,24 @@ print(f"[UI] Broker file: {BROKER_FILE} (exists: {BROKER_FILE.exists()})")'''
     """Start the IMU data broker"""
     env = os.environ.copy()
     
-    # Get the broker script path
+    # Get the broker script path and Python executable
     if getattr(sys, 'frozen', False):
         # In executable, use bundled file
         broker_path = str(BROKER_FILE)
+        python_exe = get_python_executable()
     else:
         broker_path = get_script_path("imu_data_broker")
+        python_exe = sys.executable
     
     print(f"[UI] Starting broker from: {broker_path}")
+    print(f"[UI] Using Python executable: {python_exe}")
     
     if IS_WIN:
         flags = subprocess.CREATE_NEW_PROCESS_GROUP
-        return subprocess.Popen([sys.executable, broker_path], env=env, creationflags=flags)
+        return subprocess.Popen([python_exe, broker_path], env=env, creationflags=flags)
     else:
         # On macOS/Unix, use preexec_fn for better process management
-        return subprocess.Popen([sys.executable, broker_path], env=env, preexec_fn=os.setsid)'''
+        return subprocess.Popen([python_exe, broker_path], env=env, preexec_fn=os.setsid)'''
     
     content = content.replace(old_broker, new_broker)
     
