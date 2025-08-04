@@ -65,14 +65,26 @@ def get_python_executable():
             shutil.which("py"),  # Windows Python Launcher
         ]
         
-        # Add some common installation paths
-        if os.name == "nt":  # Windows
-            python_paths.extend([
-                r"C:\Python\python.exe",
-                r"C:\Python3\python.exe", 
-                r"C:\Program Files\Python\python.exe",
-                r"C:\Users\{}\AppData\Local\Programs\Python\Python*\python.exe".format(os.getenv("USERNAME", "")),
-            ])
+        # Add some common installation paths for Windows
+        if os.name == "nt":
+            import glob
+            common_paths = [
+                "C:/Python/python.exe",
+                "C:/Python3/python.exe", 
+                "C:/Program Files/Python*/python.exe",
+            ]
+            # Add user-specific paths
+            username = os.getenv("USERNAME", "")
+            if username:
+                common_paths.append(f"C:/Users/{username}/AppData/Local/Programs/Python/Python*/python.exe")
+            
+            # Expand glob patterns and convert to proper paths
+            for pattern in common_paths:
+                if "*" in pattern:
+                    matches = glob.glob(pattern.replace("/", os.sep))
+                    python_paths.extend(matches)
+                else:
+                    python_paths.append(pattern.replace("/", os.sep))
         
         for path in python_paths:
             if path and os.path.exists(path):
@@ -80,7 +92,7 @@ def get_python_executable():
                 return path
         
         # If no Python found, we have a problem
-        print("[UI] ⚠️  No Python interpreter found! Algorithms may not work.")
+        print("[UI] Warning: No Python interpreter found! Algorithms may not work.")
         print("[UI] Please ensure Python is installed and in PATH")
         return sys.executable  # Fall back to the exe (will probably fail)
     else:
