@@ -3,6 +3,7 @@ No subprocesses needed - algorithm runs in background thread with direct data sh
 """
 import os
 import pathlib
+from pathlib import Path
 import signal
 import sys
 import threading
@@ -517,6 +518,31 @@ app.layout = html.Div([
         ], className="col-md-6"),
         
         html.Div([
+            html.H4("Data Source", className="mb-3"),
+            
+            html.Div([
+                html.Label("Source Mode:", className="form-label"),
+                dcc.RadioItems(
+                    id="source-mode",
+                    options=[
+                        {"label": "Real-time (Live)", "value": "realtime"},
+                        {"label": "Historical (Offline)", "value": "historical"}
+                    ],
+                    value="realtime",
+                    className="form-check mb-3"
+                )
+            ]),
+            
+            html.Div([
+                html.Label("Historical Data:", className="form-label"),
+                dcc.Dropdown(
+                    id="historical-dropdown",
+                    placeholder="Select offline results...",
+                    className="mb-3",
+                    disabled=True
+                )
+            ], id="historical-section"),
+            
             html.H4("View Options", className="mb-3"),
             dcc.RadioItems(
                 id="plot-mode",
@@ -529,7 +555,7 @@ app.layout = html.Div([
             ),
             
             html.Div([
-                html.H6("Live Data Points:", className="mb-2"),
+                html.H6("Data Points:", className="mb-2"),
                 html.Span("0", id="data-count", className="badge badge-info")
             ])
         ], className="col-md-6")
@@ -543,8 +569,59 @@ app.layout = html.Div([
 ], className="container-fluid")
 
 # -------------------------------------------------------------
+# Helper Functions
+# -------------------------------------------------------------
+
+def get_historical_files():
+    """Get list of available historical CSV files"""
+    historical_files = []
+    
+    # Check offline_results folder
+    offline_dir = Path("offline_results")
+    if offline_dir.exists():
+        for csv_file in offline_dir.glob("*.csv"):
+            historical_files.append({
+                "label": csv_file.stem.replace("_", " ").title(),
+                "value": str(csv_file)
+            })
+    
+    # Check IMU_positions_exp folder
+    exp_dir = Path("UI/IMU_positions_exp")
+    if exp_dir.exists():
+        for csv_file in exp_dir.glob("*_positions_*.csv"):
+            historical_files.append({
+                "label": f"Experiment: {csv_file.stem.replace('_', ' ').title()}",
+                "value": str(csv_file)
+            })
+    
+    return sorted(historical_files, key=lambda x: x["label"])
+
+def load_historical_data(file_path):
+    """Load historical position data from CSV"""
+    try:
+        df = pd.read_csv(file_path)
+        return df
+    except Exception as e:
+        print(f"Error loading {file_path}: {e}")
+        return pd.DataFrame()
+
+# -------------------------------------------------------------
 # Callbacks
 # -------------------------------------------------------------
+
+@callback(
+    Output("historical-dropdown", "options"),
+    Output("historical-dropdown", "disabled"),
+    Input("source-mode", "value"),
+    prevent_initial_call=False
+)
+def update_historical_options(source_mode):
+    """Update historical dropdown based on source mode"""
+    if source_mode == "historical":
+        historical_files = get_historical_files()
+        return historical_files, False
+    else:
+        return [], True
 
 @callback(
     Output("btn-start", "disabled"),
@@ -554,12 +631,16 @@ app.layout = html.Div([
     Input("btn-start", "n_clicks"),
     Input("btn-stop", "n_clicks"),
     State("algo-dropdown", "value"),
+    State("source-mode", "value"),
     prevent_initial_call=True
 )
-def manage_algorithm(start_clicks, stop_clicks, selected_algo):
+def manage_algorithm(start_clicks, stop_clicks, selected_algo, source_mode):
     ctx = dash.callback_context.triggered_id
     
     if ctx == "btn-start":
+        if source_mode == "historical":
+            return True, False, "Historical Mode", {"color": "white", "backgroundColor": "#007bff"}
+        
         if not selected_algo:
             return False, True, "No algorithm selected", {"color": "white", "backgroundColor": "#ffc107"}
         
@@ -569,11 +650,14 @@ def manage_algorithm(start_clicks, stop_clicks, selected_algo):
             return False, True, "Failed to start", {"color": "white", "backgroundColor": "#dc3545"}
     
     elif ctx == "btn-stop":
-        algo_manager.stop_current()
+        if source_mode == "realtime":
+            algo_manager.stop_current()
         return False, True, "Stopped", {"color": "white", "backgroundColor": "#6c757d"}
     
     # Default state
-    if algo_manager.is_running():
+    if source_mode == "historical":
+        return True, False, "Historical Mode", {"color": "white", "backgroundColor": "#007bff"}
+    elif algo_manager.is_running():
         return True, False, "Running", {"color": "white", "backgroundColor": "#28a745"}
     else:
         return False, True, "Stopped", {"color": "white", "backgroundColor": "#6c757d"}
@@ -582,26 +666,53 @@ def manage_algorithm(start_clicks, stop_clicks, selected_algo):
     Output("plot-container", "children"),
     Output("data-count", "children"),
     Input("timer", "n_intervals"),
+    Input("source-mode", "value"),
+    Input("historical-dropdown", "value"),
     State("plot-mode", "value")
 )
-def update_plot(timer_clicks, plot_mode):
-    df = algo_manager.get_current_data()
+def update_plot(timer_clicks, source_mode, historical_file, plot_mode):
+    df = None
+    source_text = "Real-time"
+    algorithm_name = "None"
+    
+    if source_mode == "historical" and historical_file:
+        # Load historical data
+        df = load_historical_data(historical_file)
+        source_text = "Historical"
+        
+        # Extract algorithm name from filename
+        filename = Path(historical_file).stem
+        if "RealTime" in filename:
+            algorithm_name = "RealTime" if "NewAlg" not in filename else "RealTimeNewAlg"
+    else:
+        # Get current real-time data from algorithm manager
+        df = algo_manager.get_current_data()
+        algorithm_name = algo_manager.current_algorithm.name if algo_manager.current_algorithm else 'None'
     
     if df is None or df.empty:
         return html.Div([
             html.H5("No data available", style={"textAlign": "center", "color": "#6c757d"})
         ]), "0"
     
-    # Create plot
-    x, y, z = df["X[m]"], df["Y[m]"], df["Z[m]"]
+    # Handle different column naming conventions
+    if "Time from start[s]" in df.columns:
+        # Historical data format
+        x, y, z = df["X[m]"], df["Y[m]"], df["Z[m]"]
+    else:
+        # Real-time data format
+        x, y, z = df["X[m]"], df["Y[m]"], df["Z[m]"]
+    
     data_count = len(df)
+    
+    # Choose color based on source
+    color = "#007bff" if source_mode == "historical" else "#28a745"
     
     if plot_mode == "3d":
         fig = go.Figure([go.Scatter3d(
             x=x, y=y, z=z,
             mode="lines+markers",
-            line=dict(color="#28a745", width=3),
-            marker=dict(size=2, color="#28a745"),
+            line=dict(color=color, width=3),
+            marker=dict(size=2, color=color),
             name="Position"
         )])
         fig.update_layout(
@@ -611,7 +722,7 @@ def update_plot(timer_clicks, plot_mode):
                 zaxis_title="Z[m]",
                 aspectmode='cube'
             ),
-            title="Live IMU Position Tracking (3D)",
+            title=f"{source_text} IMU Position Tracking (3D)",
             showlegend=False,
             height=600
         )
@@ -619,14 +730,14 @@ def update_plot(timer_clicks, plot_mode):
         fig = go.Figure([go.Scatter(
             x=x, y=y,
             mode="lines+markers",
-            line=dict(color="#28a745", width=3),
-            marker=dict(size=4, color="#28a745"),
+            line=dict(color=color, width=3),
+            marker=dict(size=4, color=color),
             name="Position"
         )])
         fig.update_layout(
             xaxis_title="X[m]",
             yaxis_title="Y[m]",
-            title="Live IMU Position Tracking (2D)",
+            title=f"{source_text} IMU Position Tracking (2D)",
             xaxis=dict(scaleanchor="y", scaleratio=1),
             showlegend=False,
             height=600
@@ -641,7 +752,7 @@ def update_plot(timer_clicks, plot_mode):
                 "doubleClick": "autosize"
             }
         ),
-        html.P(f"Algorithm: {algo_manager.current_algorithm.name if algo_manager.current_algorithm else 'None'}", 
+        html.P(f"Algorithm: {algorithm_name} | Source: {source_text}", 
                style={"textAlign": "center", "color": "#6c757d", "fontSize": "12px"})
     ]), str(data_count)
 
