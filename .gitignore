@@ -32,6 +32,7 @@ IMU_Visualizer/
 IMU_Visualizer_*/
 IMU_Visualizer*.exe
 IMU_Visualizer*.app
+raw_data/
 
 # Build logs and temporary files
 *.log
