@@ -279,6 +279,14 @@ def main():
     print("This script processes raw IMU data through existing algorithms")
     print("to generate position tracking results offline.\n")
     
+    # Ensure we're in the project root directory
+    script_dir = Path(__file__).parent.parent  # Go up from utils/ to project root
+    original_cwd = Path.cwd()
+    
+    if script_dir.resolve() != original_cwd.resolve():
+        print(f"📁 Changing working directory to: {script_dir}")
+        os.chdir(script_dir)
+    
     if len(sys.argv) > 1:
         # Process specific file
         inertial_csv = sys.argv[1]
