@@ -65,7 +65,7 @@ class OfflineAlgorithmProcessor:
         print(f"[{self.algorithm_name}] Processing {inertial_csv_path}")
         
         # Setup algorithm environment
-        self.setup_algorithm_globals()
+        self.setup_algorithm_globals(output_csv_path)
         
         # Get callbacks
         inertial_callback = self.get_inertial_callback()
@@ -106,7 +106,7 @@ class OfflineAlgorithmProcessor:
 class RealTimeProcessor(OfflineAlgorithmProcessor):
     """Offline processor for real_time.py algorithm"""
     
-    def setup_algorithm_globals(self):
+    def setup_algorithm_globals(self, output_csv_path=None):
         """Setup real_time.py global variables"""
         # Import the algorithm module
         import real_time
@@ -123,6 +123,14 @@ class RealTimeProcessor(OfflineAlgorithmProcessor):
         real_time.position_queue = deque(maxlen=400)
         real_time.prev_position = np.zeros(3)
         
+        # Override output file path if provided
+        if output_csv_path:
+            real_time.OFFLINE_OUTPUT_PATH = str(output_csv_path)
+            real_time.file_path = str(output_csv_path)  # Set the global file_path variable
+            # Initialize CSV file with header
+            real_time.write_headline_to_csv(real_time.file_path, 
+                                          ['Time from start[s]', 'X[m]', 'Y[m]', 'Z[m]'])
+        
         # Setup AHRS
         real_time.offset = imufusion.Offset(self.sample_rate)
         real_time.ahrs = imufusion.Ahrs()
@@ -136,13 +144,8 @@ class RealTimeProcessor(OfflineAlgorithmProcessor):
         )
         real_time.acceleration = np.empty((1, 3))
         
-        # Setup CSV output
-        output_dir = Path("offline_results")
-        output_dir.mkdir(exist_ok=True)
-        timestamp = datetime.now().strftime("%d_%m_%Y-%H_%M_%S")
-        real_time.file_path = str(output_dir / f"offline_real_time_positions_{timestamp}.csv")
-        real_time.write_headline_to_csv(real_time.file_path, 
-                                      ['Time from start[s]', 'X[m]', 'Y[m]', 'Z[m]'])
+        # CSV output will be handled by the algorithm's own initialization
+        # when it reads the OFFLINE_OUTPUT_PATH variable
         
         # Store reference for later access
         self.module = real_time
@@ -157,7 +160,7 @@ class RealTimeProcessor(OfflineAlgorithmProcessor):
 class RealTimeNewAlgProcessor(OfflineAlgorithmProcessor):
     """Offline processor for real_time_new_alg.py algorithm"""
     
-    def setup_algorithm_globals(self):
+    def setup_algorithm_globals(self, output_csv_path=None):
         """Setup real_time_new_alg.py global variables"""
         # Import the algorithm module
         import real_time_new_alg
@@ -174,6 +177,14 @@ class RealTimeNewAlgProcessor(OfflineAlgorithmProcessor):
         real_time_new_alg.position_queue = deque(maxlen=400)
         real_time_new_alg.prev_position = np.zeros(3)
         
+        # Override output file path if provided
+        if output_csv_path:
+            real_time_new_alg.OFFLINE_OUTPUT_PATH = str(output_csv_path)
+            real_time_new_alg.file_path = str(output_csv_path)  # Set the global file_path variable
+            # Initialize CSV file with header
+            real_time_new_alg.write_headline_to_csv(real_time_new_alg.file_path, 
+                                                   ['Time from start[s]', 'X[m]', 'Y[m]', 'Z[m]'])
+        
         # Setup AHRS
         real_time_new_alg.offset = imufusion.Offset(self.sample_rate)
         real_time_new_alg.ahrs = imufusion.Ahrs()
@@ -187,13 +198,8 @@ class RealTimeNewAlgProcessor(OfflineAlgorithmProcessor):
         )
         real_time_new_alg.acceleration = np.empty((1, 3))
         
-        # Setup CSV output
-        output_dir = Path("offline_results")
-        output_dir.mkdir(exist_ok=True)
-        timestamp = datetime.now().strftime("%d_%m_%Y-%H_%M_%S")
-        real_time_new_alg.file_path = str(output_dir / f"offline_real_time_new_alg_positions_{timestamp}.csv")
-        real_time_new_alg.write_headline_to_csv(real_time_new_alg.file_path, 
-                                               ['Time from start[s]', 'X[m]', 'Y[m]', 'Z[m]'])
+        # CSV output will be handled by the algorithm's own initialization
+        # when it reads the OFFLINE_OUTPUT_PATH variable
         
         # Store reference for later access
         self.module = real_time_new_alg
@@ -254,12 +260,18 @@ def process_all_raw_data():
         
         for processor in processors:
             try:
-                # Create unique output path
+                # Create deterministic output path based on source data
                 output_dir = Path("offline_results")
                 output_dir.mkdir(exist_ok=True)
                 
-                output_name = f"{folder_info['session']}_{folder_info['device']}_{processor.algorithm_name}_positions.csv"
+                # Use session name (which contains date) for consistent naming
+                output_name = f"{folder_info['session']}_{processor.algorithm_name}_positions.csv"
                 output_path = output_dir / output_name
+                
+                # Skip if file already exists to avoid duplicates
+                if output_path.exists():
+                    print(f"   ⏭️  Skipping {processor.algorithm_name} - file already exists")
+                    continue
                 
                 # Process the data
                 processor.process_csv_data(folder_info['path'], output_path)
@@ -307,9 +319,23 @@ def main():
                 output_dir = Path("offline_results")
                 output_dir.mkdir(exist_ok=True)
                 
-                filename = Path(inertial_csv).stem
-                output_name = f"{filename}_{processor.algorithm_name}_positions.csv"
+                # Extract meaningful name from path (session date/time)
+                file_path = Path(inertial_csv)
+                if "raw_data" in file_path.parts:
+                    # Extract session name from raw_data structure
+                    session_name = file_path.parts[file_path.parts.index("raw_data") + 1]
+                    output_name = f"{session_name}_{processor.algorithm_name}_positions.csv"
+                else:
+                    # Fallback to filename
+                    filename = file_path.stem
+                    output_name = f"{filename}_{processor.algorithm_name}_positions.csv"
+                
                 output_path = output_dir / output_name
+                
+                # Skip if file already exists to avoid duplicates
+                if output_path.exists():
+                    print(f"   ⏭️  Skipping {processor.algorithm_name} - file already exists")
+                    continue
                 
                 processor.process_csv_data(inertial_csv, output_path)
                 
