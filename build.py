@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
-Simple Build Script for IMU Visualizer
+Build Script for Air Navigator IMU Visualizer
 
-This creates a Windows executable from the main imu_visualizer.py
+This creates an executable from the simplified single-process imu_visualizer.py
+that includes integrated algorithms for real-time position tracking with X-IMU3.
 """
 
 import os
@@ -35,8 +36,6 @@ def build_executable():
         "--onefile",
         "--console", 
         "--name", "IMU_Visualizer",
-        "--add-data", f"device_listener{data_separator}device_listener",
-        "--add-data", f"utils{data_separator}utils",
         "--hidden-import", "dash",
         "--hidden-import", "plotly",
         "--hidden-import", "pandas",
@@ -102,8 +101,8 @@ pause
 
 def main():
     """Main build process"""
-    print("🚀 IMU Visualizer Build Script")
-    print("=" * 30)
+    print("🚀 Air Navigator IMU Visualizer Build Script")
+    print("=" * 42)
     
     if not Path("UI/imu_visualizer.py").exists():
         print("❌ UI/imu_visualizer.py not found")
@@ -126,8 +125,10 @@ def main():
         print("\n✨ Features included:")
         print("   - Real-time IMU data visualization")
         print("   - Modern browser zoom/pan support")
-        print("   - Multiple algorithm comparison")
-        print("   - Historical data viewing")
+        print("   - Single-process integrated algorithms")
+        print("   - Real-time or New Algorithm selection")
+        print("   - 2D/3D visualization toggle")
+        print("   - CSV data export")
         return True
     else:
         return False
