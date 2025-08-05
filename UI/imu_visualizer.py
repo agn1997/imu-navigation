@@ -534,13 +534,45 @@ app.layout = html.Div([
             ]),
             
             html.Div([
-                html.Label("Historical Data:", className="form-label"),
+                html.Div([
+                    html.Label("Historical Data:", className="form-label"),
+                    html.Button("🔄", id="refresh-historical", className="btn btn-sm btn-outline-secondary float-right", 
+                              title="Refresh file list", style={"marginLeft": "10px", "padding": "2px 8px"})
+                ], style={"display": "flex", "justifyContent": "space-between", "alignItems": "center"}),
+                
+                html.Div([
+                    html.Label("Filter by Algorithm:", className="form-label", style={"fontSize": "12px", "marginBottom": "4px"}),
+                    dcc.RadioItems(
+                        id="algorithm-filter",
+                        options=[
+                            {"label": "All", "value": "all"},
+                            {"label": "RealTime", "value": "RealTime"},
+                            {"label": "RealTimeNewAlg", "value": "RealTimeNewAlg"}
+                        ],
+                        value="all",
+                        className="form-check",
+                        style={"fontSize": "12px"},
+                        labelStyle={"display": "inline-block", "marginRight": "15px"}
+                    )
+                ], className="mb-2", id="algorithm-filter-section", style={"display": "none"}),
+                
                 dcc.Dropdown(
                     id="historical-dropdown",
-                    placeholder="Select offline results...",
-                    className="mb-3",
-                    disabled=True
-                )
+                    placeholder="Select previous version to view...",
+                    className="mb-2",
+                    disabled=True,
+                    style={"fontSize": "14px"}
+                ),
+                
+                html.Div([
+                    html.Small("", id="file-info", className="text-muted", style={"display": "block"})
+                ]),
+                
+                html.Div([
+                    html.Button("📋 Show All Versions", id="show-summary", className="btn btn-sm btn-info", 
+                              style={"marginTop": "10px", "fontSize": "12px"}),
+                    html.Div(id="versions-summary", className="mt-2")
+                ], id="summary-section", style={"display": "none"})
             ], id="historical-section"),
             
             html.H4("View Options", className="mb-3"),
@@ -573,28 +605,104 @@ app.layout = html.Div([
 # -------------------------------------------------------------
 
 def get_historical_files():
-    """Get list of available historical CSV files"""
+    """Get list of available historical CSV files with detailed information"""
     historical_files = []
+    
+    # Helper function to get file info
+    def get_file_info(csv_file):
+        try:
+            # Get file size
+            size_mb = csv_file.stat().st_size / (1024 * 1024)
+            
+            # Count lines (approximate data points)
+            with open(csv_file, 'r') as f:
+                line_count = sum(1 for line in f) - 1  # Subtract header
+            
+            return size_mb, line_count
+        except:
+            return 0, 0
+    
+    # Helper function to parse algorithm name
+    def parse_algorithm(filename):
+        if "real_time_new_alg" in filename.lower() or "realtimenewalg" in filename.lower():
+            return "RealTimeNewAlg"
+        elif "real_time" in filename.lower() or "realtime" in filename.lower():
+            return "RealTime"
+        else:
+            return "Unknown"
+    
+    # Helper function to parse timestamp
+    def parse_timestamp(filename):
+        import re
+        # Look for patterns like 05_08_2025-19_14_05 or 2025-08-05_14-01-32
+        timestamp_patterns = [
+            r'(\d{2}_\d{2}_\d{4}-\d{2}_\d{2}_\d{2})',  # 05_08_2025-19_14_05
+            r'(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})',  # 2025-08-05_14-01-32
+        ]
+        
+        for pattern in timestamp_patterns:
+            match = re.search(pattern, filename)
+            if match:
+                return match.group(1)
+        return "Unknown"
     
     # Check offline_results folder
     offline_dir = Path("offline_results")
     if offline_dir.exists():
         for csv_file in offline_dir.glob("*.csv"):
+            size_mb, line_count = get_file_info(csv_file)
+            algorithm = parse_algorithm(csv_file.name)
+            timestamp = parse_timestamp(csv_file.name)
+            
+            # Create detailed label
+            if "offline_" in csv_file.name:
+                # Format: offline_real_time_positions_05_08_2025-19_14_05.csv
+                label = f"📊 Offline {algorithm} | {timestamp} | {line_count:,} pts | {size_mb:.1f}MB"
+            else:
+                # Format: session_device_algorithm_positions.csv
+                parts = csv_file.stem.split('_')
+                if len(parts) >= 3:
+                    session = parts[0] if parts[0] != "offline" else parts[1]
+                    label = f"📁 Session {algorithm} | {session} | {line_count:,} pts | {size_mb:.1f}MB"
+                else:
+                    label = f"📊 {algorithm} | {timestamp} | {line_count:,} pts | {size_mb:.1f}MB"
+            
             historical_files.append({
-                "label": csv_file.stem.replace("_", " ").title(),
-                "value": str(csv_file)
+                "label": label,
+                "value": str(csv_file),
+                "algorithm": algorithm,
+                "timestamp": timestamp,
+                "size_mb": size_mb,
+                "points": line_count
             })
     
-    # Check IMU_positions_exp folder
+    # Check IMU_positions_exp folder (real-time generated files)
     exp_dir = Path("UI/IMU_positions_exp")
     if exp_dir.exists():
         for csv_file in exp_dir.glob("*_positions_*.csv"):
+            size_mb, line_count = get_file_info(csv_file)
+            algorithm = parse_algorithm(csv_file.name)
+            timestamp = parse_timestamp(csv_file.name)
+            
+            # Real-time experiment files
+            label = f"🔴 Real-time {algorithm} | {timestamp} | {line_count:,} pts | {size_mb:.1f}MB"
+            
             historical_files.append({
-                "label": f"Experiment: {csv_file.stem.replace('_', ' ').title()}",
-                "value": str(csv_file)
+                "label": label,
+                "value": str(csv_file),
+                "algorithm": algorithm,
+                "timestamp": timestamp,
+                "size_mb": size_mb,
+                "points": line_count
             })
     
-    return sorted(historical_files, key=lambda x: x["label"])
+    # Sort by algorithm first, then by timestamp (newest first)
+    def sort_key(item):
+        # Priority: RealTime first, then RealTimeNewAlg, then others
+        algo_priority = {"RealTime": 0, "RealTimeNewAlg": 1, "Unknown": 2}
+        return (algo_priority.get(item["algorithm"], 2), -item["points"])  # More points = more recent/detailed
+    
+    return sorted(historical_files, key=sort_key)
 
 def load_historical_data(file_path):
     """Load historical position data from CSV"""
@@ -612,16 +720,129 @@ def load_historical_data(file_path):
 @callback(
     Output("historical-dropdown", "options"),
     Output("historical-dropdown", "disabled"),
+    Output("algorithm-filter-section", "style"),
+    Output("summary-section", "style"),
     Input("source-mode", "value"),
+    Input("refresh-historical", "n_clicks"),
+    Input("algorithm-filter", "value"),
     prevent_initial_call=False
 )
-def update_historical_options(source_mode):
-    """Update historical dropdown based on source mode"""
+def update_historical_options(source_mode, refresh_clicks, algorithm_filter):
+    """Update historical dropdown based on source mode and filter"""
     if source_mode == "historical":
         historical_files = get_historical_files()
-        return historical_files, False
+        
+        # Apply algorithm filter
+        if algorithm_filter and algorithm_filter != "all":
+            historical_files = [f for f in historical_files if f.get("algorithm") == algorithm_filter]
+        
+        # Show filter and summary sections
+        filter_style = {"display": "block"}
+        summary_style = {"display": "block"}
+        
+        return historical_files, False, filter_style, summary_style
     else:
-        return [], True
+        # Hide filter and summary sections
+        filter_style = {"display": "none"}
+        summary_style = {"display": "none"}
+        return [], True, filter_style, summary_style
+
+@callback(
+    Output("versions-summary", "children"),
+    Input("show-summary", "n_clicks"),
+    prevent_initial_call=True
+)
+def show_versions_summary(n_clicks):
+    """Display summary of all available versions"""
+    if not n_clicks:
+        return ""
+    
+    try:
+        historical_files = get_historical_files()
+        
+        if not historical_files:
+            return html.Div("No historical files found.", className="text-muted", style={"fontSize": "12px"})
+        
+        # Group by algorithm
+        real_time_files = [f for f in historical_files if f.get("algorithm") == "RealTime"]
+        new_alg_files = [f for f in historical_files if f.get("algorithm") == "RealTimeNewAlg"]
+        
+        summary_content = []
+        
+        if real_time_files:
+            summary_content.append(
+                html.Div([
+                    html.Strong("🟢 RealTime Algorithm:", style={"color": "#28a745", "fontSize": "12px"}),
+                    html.Ul([
+                        html.Li(f"{f['points']:,} pts | {f['size_mb']:.1f}MB | {f['timestamp']}", 
+                               style={"fontSize": "11px"}) for f in real_time_files[:3]  # Show top 3
+                    ], style={"marginBottom": "8px", "paddingLeft": "15px"})
+                ])
+            )
+        
+        if new_alg_files:
+            summary_content.append(
+                html.Div([
+                    html.Strong("🔵 RealTimeNewAlg Algorithm:", style={"color": "#007bff", "fontSize": "12px"}),
+                    html.Ul([
+                        html.Li(f"{f['points']:,} pts | {f['size_mb']:.1f}MB | {f['timestamp']}", 
+                               style={"fontSize": "11px"}) for f in new_alg_files[:3]  # Show top 3
+                    ], style={"marginBottom": "8px", "paddingLeft": "15px"})
+                ])
+            )
+        
+        total_files = len(historical_files)
+        total_points = sum(f.get("points", 0) for f in historical_files)
+        total_size = sum(f.get("size_mb", 0) for f in historical_files)
+        
+        summary_content.append(
+            html.Div([
+                html.Hr(style={"margin": "8px 0"}),
+                html.Small(f"📊 Total: {total_files} files | {total_points:,} data points | {total_size:.1f} MB", 
+                          className="text-info", style={"fontSize": "11px"})
+            ])
+        )
+        
+        return html.Div(summary_content, className="border p-2", style={"backgroundColor": "#f8f9fa", "fontSize": "12px"})
+        
+    except Exception as e:
+        return html.Div(f"Error generating summary: {str(e)}", className="text-danger", style={"fontSize": "12px"})
+
+@callback(
+    Output("file-info", "children"),
+    Input("historical-dropdown", "value"),
+    prevent_initial_call=True
+)
+def update_file_info(selected_file):
+    """Display detailed information about selected file"""
+    if not selected_file:
+        return ""
+    
+    try:
+        file_path = Path(selected_file)
+        
+        # Get file modification time
+        from datetime import datetime
+        mod_time = datetime.fromtimestamp(file_path.stat().st_mtime)
+        mod_time_str = mod_time.strftime("%Y-%m-%d %H:%M:%S")
+        
+        # Get file size
+        size_mb = file_path.stat().st_size / (1024 * 1024)
+        
+        # Count data points
+        try:
+            with open(file_path, 'r') as f:
+                line_count = sum(1 for line in f) - 1  # Subtract header
+        except:
+            line_count = 0
+        
+        # Extract algorithm info
+        algorithm = "RealTimeNewAlg" if "new_alg" in file_path.name.lower() or "newalg" in file_path.name.lower() else "RealTime"
+        
+        return f"📁 {file_path.name} | 🕒 Modified: {mod_time_str} | 🧮 Algorithm: {algorithm} | 📊 {line_count:,} points | 💾 {size_mb:.2f} MB"
+        
+    except Exception as e:
+        return f"Error reading file info: {str(e)}"
 
 @callback(
     Output("btn-start", "disabled"),
