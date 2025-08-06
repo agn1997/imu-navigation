@@ -34,7 +34,7 @@ def create_main_layout(algo_options: List[Dict[str, Any]]):
                     "borderBottom": "2px solid #888",
                     "color": "white"
                 }),
-                html.Div("Data goes here", id="box-a-content", style={"color": "white"})
+                html.Div(id="Distance-data", style={"color": "white"})
             ], style={
                 "backgroundColor": "#444",
                 "padding": "20px",
@@ -51,7 +51,7 @@ def create_main_layout(algo_options: List[Dict[str, Any]]):
                     "borderBottom": "2px solid #888",
                     "color": "white"
                 }),
-                html.Div("Data goes here", id="box-b-content", style={"color": "white"})
+                html.Div("Data goes here", id="Duration-data", style={"color": "white"})
             ], style={
                 "backgroundColor": "#444",
                 "padding": "20px",
@@ -69,7 +69,7 @@ def create_main_layout(algo_options: List[Dict[str, Any]]):
                     "borderBottom": "2px solid #888",
                     "color": "white"
                 }),
-                html.Div(html.Span("Stopped", id="status-led", className="badge",
+                html.Div(html.Span("Stopped", id="ximu-status-led", className="badge",
                                    style={"color": "white", "backgroundColor": 'transparent'}))
             ], style={
                 "backgroundColor": "#444",

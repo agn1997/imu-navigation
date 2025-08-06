@@ -16,10 +16,13 @@ from layout_components import (
     COLORS
 )
 from algorithm_manager import AlgorithmManager
+from datetime import datetime
+
 
 # Algorithm management now imported from separate file
 
 # Dash App Setup
+APP_START_TIME = datetime.now()
 algo_manager = AlgorithmManager()
 app = dash.Dash(__name__, external_stylesheets=["https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css"], suppress_callback_exceptions=True)
 app.title = "Air Navigator Control"
@@ -115,6 +118,9 @@ def update_compass(timer_clicks):
 
 @callback(
     Output("plot-container", "children"),
+    Output("Distance-data", "children"),
+    Output("Duration-data", "children"),
+    Output("ximu-status-led", "children"),
     Output("data-count", "data"),
     Input("timer", "n_intervals"),
     State("plot-mode", "data"),
@@ -125,6 +131,11 @@ def update_plot(timer_clicks, plot_mode, show_arrows):
 
     if df is None or df.empty:
         return html.Div([html.H5("No data available", style={"textAlign": "center", "color": COLORS['muted']})]), "0"
+
+    elapsed = datetime.now() - APP_START_TIME
+    duration_str = str(elapsed).split('.')[0]
+
+    status_text = "Running" if algo_manager.is_running() else "Stopped"
 
     # Update current arrow heading for compass synchronization
     algo_manager.update_current_arrow_heading()
@@ -294,7 +305,7 @@ def update_plot(timer_clicks, plot_mode, show_arrows):
         ], style={"textAlign": "center", "color": COLORS['muted'], "fontSize": "12px"})
     ])
     
-    return plot_container, str(data_count)
+    return plot_container, str(distance), duration_str, status_text, str(data_count),
 
 
 def start_default_algorithm(selected_algo: str):
