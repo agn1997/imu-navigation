@@ -211,6 +211,109 @@ class RealTimeNewAlgProcessor(OfflineAlgorithmProcessor):
         return self.module.quaternion_callback
 
 
+class RealTimeV2Processor(OfflineAlgorithmProcessor):
+    """Offline processor for real_time_v2.py algorithm"""
+    
+    def setup_algorithm_globals(self, output_csv_path=None):
+        """Setup real_time_v2.py global variables"""
+        # Import the algorithm module
+        import real_time_v2
+        
+        # Reset global state
+        real_time_v2.sample_rate = self.sample_rate
+        real_time_v2.DECIMATE_STEP = int(self.sample_rate / real_time_v2.OUTPUT_FREQ_HZ)
+        real_time_v2.main_queue = deque(maxlen=2000)
+        real_time_v2.first_msg_flag = True
+        real_time_v2.prev_time = 0.0
+        real_time_v2.is_moving_flag = False
+        real_time_v2.counter = 0
+        real_time_v2.first_rest_counter = 0
+        real_time_v2.position_queue = deque(maxlen=400)
+        real_time_v2.prev_position = np.zeros(3)
+        
+        # Override output file path if provided
+        if output_csv_path:
+            real_time_v2.OFFLINE_OUTPUT_PATH = str(output_csv_path)
+            real_time_v2.file_path = str(output_csv_path)  # Set the global file_path variable
+            # Initialize CSV file with header
+            real_time_v2.write_headline_to_csv(real_time_v2.file_path, 
+                                               ['Time from start[s]', 'X[m]', 'Y[m]', 'Z[m]'])
+        
+        # Setup AHRS
+        real_time_v2.offset = imufusion.Offset(self.sample_rate)
+        real_time_v2.ahrs = imufusion.Ahrs()
+        real_time_v2.ahrs.settings = imufusion.Settings(
+            imufusion.CONVENTION_NWU,
+            0.5,  # gain
+            2000,  # gyroscope range
+            10,  # acceleration rejection
+            0,  # magnetic rejection
+            5 * self.sample_rate  # rejection timeout
+        )
+        real_time_v2.acceleration = np.empty((1, 3))
+        
+        # Store reference for later access
+        self.module = real_time_v2
+        
+    def get_inertial_callback(self):
+        return self.module.inertial_callback
+        
+    def get_quaternion_callback(self):
+        return self.module.quaternion_callback
+
+
+class RealTimeV3Processor(OfflineAlgorithmProcessor):
+    """Offline processor for real_time_v3.py algorithm"""
+    
+    def setup_algorithm_globals(self, output_csv_path=None):
+        """Setup real_time_v3.py global variables"""
+        # Import the algorithm module
+        import real_time_v3
+        
+        # Reset global state
+        real_time_v3.sample_rate = self.sample_rate
+        real_time_v3.DECIMATE_STEP = int(self.sample_rate / real_time_v3.OUTPUT_FREQ_HZ)
+        real_time_v3.rest_queue = deque(maxlen=120)  # V3 has rest_queue like new_alg
+        real_time_v3.main_queue = deque(maxlen=2000)
+        real_time_v3.first_msg_flag = True
+        real_time_v3.prev_time = 0.0
+        real_time_v3.is_moving_flag = False
+        real_time_v3.counter = 0
+        real_time_v3.first_rest_counter = 0  # V3 has first_rest_counter like v2
+        real_time_v3.position_queue = deque(maxlen=400)
+        real_time_v3.prev_position = np.zeros(3)
+        
+        # Override output file path if provided
+        if output_csv_path:
+            real_time_v3.OFFLINE_OUTPUT_PATH = str(output_csv_path)
+            real_time_v3.file_path = str(output_csv_path)  # Set the global file_path variable
+            # Initialize CSV file with header
+            real_time_v3.write_headline_to_csv(real_time_v3.file_path, 
+                                               ['Time from start[s]', 'X[m]', 'Y[m]', 'Z[m]'])
+        
+        # Setup AHRS
+        real_time_v3.offset = imufusion.Offset(self.sample_rate)
+        real_time_v3.ahrs = imufusion.Ahrs()
+        real_time_v3.ahrs.settings = imufusion.Settings(
+            imufusion.CONVENTION_NWU,
+            0.5,  # gain
+            2000,  # gyroscope range
+            10,  # acceleration rejection
+            0,  # magnetic rejection
+            5 * self.sample_rate  # rejection timeout
+        )
+        real_time_v3.acceleration = np.empty((1, 3))
+        
+        # Store reference for later access
+        self.module = real_time_v3
+        
+    def get_inertial_callback(self):
+        return self.module.inertial_callback
+        
+    def get_quaternion_callback(self):
+        return self.module.quaternion_callback
+
+
 def find_raw_data_folders(base_path="raw_data"):
     """Find all raw data folders containing Inertial.csv"""
     base_path = Path(base_path)
@@ -251,7 +354,9 @@ def process_all_raw_data():
     # Create processors for each algorithm
     processors = [
         RealTimeProcessor("RealTime"),
-        RealTimeNewAlgProcessor("RealTimeNewAlg")
+        RealTimeNewAlgProcessor("RealTimeNewAlg"),
+        RealTimeV2Processor("RealTimeV2"),
+        RealTimeV3Processor("RealTimeV3")
     ]
     
     for folder_info in raw_folders:
@@ -308,10 +413,12 @@ def main():
         
         print(f"📁 Processing single file: {inertial_csv}")
         
-        # Process with both algorithms
+        # Process with all algorithms
         processors = [
             RealTimeProcessor("RealTime"),
-            RealTimeNewAlgProcessor("RealTimeNewAlg")
+            RealTimeNewAlgProcessor("RealTimeNewAlg"),
+            RealTimeV2Processor("RealTimeV2"),
+            RealTimeV3Processor("RealTimeV3")
         ]
         
         for processor in processors:

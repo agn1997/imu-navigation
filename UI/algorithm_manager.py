@@ -2,6 +2,7 @@
 
 import os
 import pathlib
+import sys
 import threading
 import time
 from collections import deque
@@ -9,431 +10,281 @@ from datetime import datetime
 from typing import Dict, Any, Optional, List
 import numpy as np
 import pandas as pd
-import ximu3
-import imufusion
+
+# Add device_listener to path
+sys.path.append(os.path.join(os.path.dirname(__file__), '..', 'device_listener'))
 
 
-class BaseAlgorithm:
-    """Base class for IMU algorithms"""
-
-    def __init__(self, name: str):
+class AlgorithmRunner:
+    """Runs algorithm in the main thread to avoid threading issues"""
+    
+    def __init__(self, name: str, module_name: str):
         self.name = name
+        self.module_name = module_name
+        self.module = None
         self.running = False
-        self.connection = None
-
-        # Configuration (must be set before reset_state)
-        self.G = 9.80665
-        self.DEBUG = False
-        self.OUTPUT_FREQ_HZ = 5
-        self.sample_rate = 400
-        self.DECIMATE_STEP = int(self.sample_rate / self.OUTPUT_FREQ_HZ)
-
-        # Data storage
-        self.position_data = deque(maxlen=1000)  # Recent positions for live plotting
-        self.csv_data = []  # All positions for CSV export
-
-        # File output
         self.csv_file_path = None
-
-        # Algorithm state (must be called after sample_rate is set)
-        self.reset_state()
-
-    def reset_state(self):
-        """Reset algorithm internal state"""
-        self.first_msg_flag = True
-        self.prev_time = 0.0
-        self.is_moving_flag = False
-        self.counter = 0
-        self.prev_position = np.zeros(3)
-
-        # Clear data
-        self.position_data.clear()
-        self.csv_data.clear()
-
+        self.position_data = deque(maxlen=1000)  # Recent positions for live plotting
+        
+    def start(self):
+        """Start the algorithm"""
+        if self.running:
+            return False
+            
+        print(f"[{self.name}] Starting algorithm...")
+        
+        try:
+            # Import the algorithm module with signal handling patch
+            import signal as signal_module
+            import importlib
+            original_signal = signal_module.signal
+            
+            # Temporarily replace signal.signal to prevent errors
+            def dummy_signal(sig, handler):
+                pass
+                
+            signal_module.signal = dummy_signal
+            
+            try:
+                # Import and reload the algorithm module to ensure fresh state
+                if self.module_name in sys.modules:
+                    self.module = sys.modules[self.module_name]
+                    importlib.reload(self.module)
+                else:
+                    self.module = __import__(self.module_name)
+            finally:
+                # Restore original signal function
+                signal_module.signal = original_signal
+            
+            # Setup output directory
+            output_dir = pathlib.Path("IMU_positions_exp")
+            output_dir.mkdir(exist_ok=True)
+            
+            # Initialize algorithm state
+            self._initialize_algorithm_state()
+            
+            # Connect to device and start recording
+            if self._connect_and_start():
+                self.running = True
+                print(f"[{self.name}] Algorithm started successfully")
+                return True
+            else:
+                print(f"[{self.name}] Failed to connect to device")
+                return False
+                
+        except Exception as e:
+            print(f"[{self.name}] Error starting algorithm: {e}")
+            import traceback
+            traceback.print_exc()
+            return False
+    
+    def stop(self):
+        """Stop the algorithm"""
+        if not self.running:
+            return
+            
+        print(f"[{self.name}] Stopping algorithm...")
+        self.running = False
+        
+        # Close connection if it exists
+        if self.module and hasattr(self.module, 'current_connection') and self.module.current_connection:
+            try:
+                self.module.current_connection.close()
+                self.module.current_connection = None
+            except:
+                pass
+        
+        print(f"[{self.name}] Algorithm stopped")
+    
+    def _initialize_algorithm_state(self):
+        """Initialize algorithm global state variables"""
+        # Set common globals
+        self.module.sample_rate = 400
+        self.module.DECIMATE_STEP = int(self.module.sample_rate / self.module.OUTPUT_FREQ_HZ)
+        self.module.first_msg_flag = True
+        self.module.prev_time = 0.0
+        self.module.is_moving_flag = False
+        self.module.counter = 0
+        self.module.prev_position = np.zeros(3)
+        
         # Initialize AHRS
-        self.offset = imufusion.Offset(self.sample_rate)
-        self.ahrs = imufusion.Ahrs()
-        self.ahrs.settings = imufusion.Settings(
+        import imufusion
+        self.module.offset = imufusion.Offset(self.module.sample_rate)
+        self.module.ahrs = imufusion.Ahrs()
+        self.module.ahrs.settings = imufusion.Settings(
             imufusion.CONVENTION_NWU,
             0.5,  # gain
             2000,  # gyroscope range
             10,  # acceleration rejection
             0,  # magnetic rejection
-            5 * self.sample_rate  # rejection timeout = 5 seconds
+            5 * self.module.sample_rate  # rejection timeout = 5 seconds
         )
-
-        # Pre-allocated buffer
-        self._row_buf = np.empty(8, dtype=float)
-
-    def setup_csv_output(self):
-        """Setup CSV file for output"""
-        output_dir = pathlib.Path("IMU_positions_exp")
-        output_dir.mkdir(exist_ok=True)
-
-        timestamp = datetime.now().strftime("%d_%m_%Y-%H_%M_%S")
-        self.csv_file_path = output_dir / f"{self.name}_IMU_positions_{timestamp}.csv"
-
-        # Write header
-        with open(self.csv_file_path, 'w') as f:
-            f.write("Time from start[s],X[m],Y[m],Z[m]\n")
-
-    def start(self):
-        """Start the algorithm"""
-        if self.running:
-            return False
-
-        print(f"[{self.name}] Starting algorithm...")
-
-        # Reset state
-        self.reset_state()
-
+        self.module.acceleration = np.empty((1, 3))
+        
+        # Algorithm-specific initialization
+        if self.name == "real_time":
+            self.module.queue40 = deque(maxlen=40)
+            self.module.main_queue = deque(maxlen=2000)
+            self.module.position_queue = deque(maxlen=400)
+        elif self.name == "real_time_new_alg":
+            self.module.rest_queue = deque(maxlen=120)
+            self.module.main_queue = deque(maxlen=2000)
+            self.module.position_queue = deque(maxlen=400)
+        elif self.name == "real_time_v2":
+            self.module.first_rest_counter = 0
+            self.module.main_queue = deque(maxlen=2000)
+            self.module.position_queue = deque(maxlen=400)
+        elif self.name == "real_time_v3":
+            # V3 combines features from v2 and new_alg
+            self.module.first_rest_counter = 0  # From v2
+            self.module.rest_queue = deque(maxlen=120)  # From new_alg
+            self.module.main_queue = deque(maxlen=2000)
+            self.module.position_queue = deque(maxlen=400)
+        
         # Setup CSV output
-        self.setup_csv_output()
-
-        # Connect to IMU
-        if not self.connect_imu():
-            return False
-
-        self.running = True
-        print(f"[{self.name}] Algorithm started successfully")
-        return True
-
-    def stop(self):
-        """Stop the algorithm"""
-        if not self.running:
-            return
-
-        print(f"[{self.name}] Stopping algorithm...")
-        self.running = False
-
-        # Close IMU connection
-        if self.connection:
-            try:
-                self.connection.close()
-                self.connection = None
-            except Exception as e:
-                print(f"[{self.name}] Error closing connection: {e}")
-
-        # Save any remaining data to CSV
-        self.flush_csv()
-        print(f"[{self.name}] Algorithm stopped")
-
-    def connect_imu(self):
-        """Connect to X-IMU3 device"""
-        print(f"[{self.name}] Searching for devices...")
-
-        # Try USB first
-        devices = ximu3.PortScanner.scan_filter(ximu3.CONNECTION_TYPE_USB)
-        if devices:
-            dev = devices[0]
-            print(f"[{self.name}] USB device found: {dev.device_name} {dev.serial_number}")
-            self.connection = ximu3.Connection(dev.connection_info)
-        else:
-            # Try Bluetooth
-            bt_devices = ximu3.PortScanner.scan_filter(ximu3.CONNECTION_TYPE_BLUETOOTH)
-            if bt_devices:
-                dev = bt_devices[0]
-                print(f"[{self.name}] Bluetooth device found: {dev.device_name} {dev.serial_number}")
-                self.connection = ximu3.Connection(dev.connection_info)
+        timestamp = datetime.now().strftime("%d_%m_%Y-%H_%M_%S")
+        self.csv_file_path = pathlib.Path("IMU_positions_exp") / f"{self.name}_IMU_positions_{timestamp}.csv"
+        self.module.file_path = str(self.csv_file_path)
+        self.module.write_headline_to_csv(self.module.file_path, ['Time from start[s]', 'X[m]', 'Y[m]', 'Z[m]'])
+        
+        # Set pause event to running
+        if hasattr(self.module, 'pause_event'):
+            self.module.pause_event.set()
+    
+    def _connect_and_start(self):
+        """Connect to device and start recording"""
+        try:
+            import ximu3
+            
+            print(f"[{self.name}] Searching for devices...")
+            
+            # Try USB first
+            devices = ximu3.PortScanner.scan_filter(ximu3.CONNECTION_TYPE_USB)
+            if devices:
+                dev = devices[0]
+                print(f"[{self.name}] USB device found: {dev.device_name} {dev.serial_number}")
+                connection_info = dev.connection_info
             else:
-                print(f"[{self.name}] No X-IMU3 devices found")
+                # Try Bluetooth
+                bt_devices = ximu3.PortScanner.scan_filter(ximu3.CONNECTION_TYPE_BLUETOOTH)
+                if bt_devices:
+                    dev = bt_devices[0]
+                    print(f"[{self.name}] Bluetooth device found: {dev.device_name} {dev.serial_number}")
+                    connection_info = dev.connection_info
+                else:
+                    print(f"[{self.name}] No X-IMU3 devices found")
+                    return False
+            
+            # Create connection
+            connection = ximu3.Connection(connection_info)
+            self.module.current_connection = connection
+            
+            # Add callbacks with data monitoring
+            original_quaternion_callback = self.module.quaternion_callback
+            
+            def monitored_quaternion_callback(message):
+                if self.running:
+                    original_quaternion_callback(message)
+                    # Update our position data for the UI
+                    self._update_position_data()
+            
+            connection.add_inertial_callback(self.module.inertial_callback)
+            connection.add_quaternion_callback(monitored_quaternion_callback)
+            
+            # Open connection
+            if connection.open() != ximu3.RESULT_OK:
+                print(f"[{self.name}] Unable to open connection")
                 return False
-
-        # Register callbacks
-        self.connection.add_inertial_callback(self.inertial_callback)
-        self.connection.add_quaternion_callback(self.quaternion_callback)
-
-        # Open connection
-        if self.connection.open() != ximu3.RESULT_OK:
-            print(f"[{self.name}] Unable to open connection")
+            
+            print(f"[{self.name}] Connected and recording...")
+            return True
+            
+        except Exception as e:
+            print(f"[{self.name}] Error connecting to device: {e}")
             return False
-
-        return True
-
+    
+    def _update_position_data(self):
+        """Read latest data from CSV file and update position_data"""
+        if not self.csv_file_path or not self.csv_file_path.exists():
+            return
+            
+        try:
+            # Read CSV file
+            df = pd.read_csv(self.csv_file_path)
+            
+            if not df.empty:
+                # Clear old data and load new data
+                self.position_data.clear()
+                
+                # Add data to deque (keep recent data for plotting)
+                for _, row in df.tail(1000).iterrows():
+                    self.position_data.append([
+                        row['Time from start[s]'],
+                        row['X[m]'],
+                        row['Y[m]'],
+                        row['Z[m]']
+                    ])
+                    
+        except Exception as e:
+            # File might be being written to, ignore read errors
+            pass
+    
     def get_recent_data(self) -> Optional[pd.DataFrame]:
         """Get recent position data for plotting"""
         if not self.position_data:
             return None
-
+            
         data_list = list(self.position_data)
         if not data_list:
             return None
-
+            
         df = pd.DataFrame(data_list, columns=["Time from start[s]", "X[m]", "Y[m]", "Z[m]"])
         return df
-
-    def flush_csv(self):
-        """Write any pending data to CSV"""
-        if not self.csv_data or not self.csv_file_path:
-            return
-
-        with open(self.csv_file_path, 'a') as f:
-            for row in self.csv_data:
-                line = ','.join(map(str, row))
-                f.write(line + '\n')
-
-        self.csv_data.clear()
-
-    def calc_position(self, data):
-        """Override in subclasses"""
-        raise NotImplementedError
-
-    def inertial_callback(self, message):
-        """Override in subclasses"""
-        raise NotImplementedError
-
-    def quaternion_callback(self, message):
-        """Flush data to CSV periodically"""
-        if self.csv_data:
-            self.flush_csv()
-
-
-class RealTimeAlgorithm(BaseAlgorithm):
-    """Original real-time algorithm"""
-
-    def __init__(self):
-        super().__init__("real_time")
-        self.MOTION_THRESHOLD_SQ = 9.0  # 3 m/s^2 magnitude squared
-        self.queue40 = deque(maxlen=40)
-        self.main_queue = deque(maxlen=2000)
-
-    def reset_state(self):
-        super().reset_state()
-        self.queue40 = deque(maxlen=40)
-        self.main_queue = deque(maxlen=2000)
-
-    def calc_position(self, data):
-        """Double-integrate linear acceleration segment → position (vectorised)"""
-        if data.size == 0:
-            return
-
-        delta_t = data[:, 0]
-        real_time = data[:, 1]
-        acc = data[:, 2:5]
-
-        # Velocity (Euler integration)
-        velocity = np.cumsum(delta_t[:, None] * acc, axis=0)
-
-        # Linear drift removal
-        alpha = (real_time - real_time[0]) / (real_time[-1] - real_time[0])
-        velocity -= velocity[0] + alpha[:, None] * (velocity[-1] - velocity[0])
-
-        # Position
-        position = self.prev_position + np.cumsum(delta_t[:, None] * velocity, axis=0)
-        self.prev_position[:] = position[-1]
-
-        # Enqueue down-sampled data
-        position_data = np.column_stack((real_time, position))
-        decimated_data = position_data[::self.DECIMATE_STEP]
-
-        # Add to both live data and CSV data
-        for row in decimated_data:
-            self.position_data.append(row)
-            self.csv_data.append(row)
-
-        if self.DEBUG:
-            print(position_data[-1])
-
-    def inertial_callback(self, message):
-        if not self.running:
-            return
-
-        # Reuse pre-allocated buffer
-        row = self._row_buf
-        row[1] = message.timestamp * 1e-6  # real time [s]
-        row[2] = message.gyroscope_x
-        row[3] = message.gyroscope_y
-        row[4] = message.gyroscope_z
-        row[5] = message.accelerometer_x
-        row[6] = message.accelerometer_y
-        row[7] = message.accelerometer_z
-        gyro = row[2:5]
-        acc = row[5:8]
-
-        if self.first_msg_flag:
-            row[0] = 0.0
-            self.first_msg_flag = False
-            self.prev_time = row[1]
-        else:
-            row[0] = row[1] - self.prev_time
-            self.prev_time = row[1]
-
-        gyro = self.offset.update(gyro)
-        self.ahrs.update_no_magnetometer(gyro, acc, row[0])
-        acceleration = self.G * self.ahrs.earth_acceleration
-
-        # new_row contains delta_time,real_time,acceleration(x,y,z)
-        sub_row = row[0:2]
-        new_row = np.hstack((sub_row, acceleration))
-
-        if self.is_moving_flag:
-            acc_mag_sq = acceleration.dot(acceleration)
-            if acc_mag_sq > self.MOTION_THRESHOLD_SQ:
-                self.main_queue.append(new_row)
-                self.counter = 0
-            elif self.counter < 40:
-                self.main_queue.append(new_row)
-                self.counter = self.counter + 1
-            else:
-                step_data = np.vstack(self.main_queue)
-                self.main_queue.clear()
-                self.calc_position(step_data)
-                self.queue40.append(new_row)
-                self.is_moving_flag = False
-        else:
-            acc_mag_sq = acceleration.dot(acceleration)
-            if acc_mag_sq < self.MOTION_THRESHOLD_SQ:
-                self.queue40.append(new_row)
-            else:
-                self.main_queue.extend(self.queue40)
-                self.main_queue.append(new_row)
-                self.queue40.clear()
-                self.is_moving_flag = True
-
-
-class RealTimeNewAlgorithm(BaseAlgorithm):
-    """Enhanced real-time algorithm with improved motion detection"""
-
-    def __init__(self):
-        super().__init__("real_time_new_alg")
-        self.MOTION_START_SQ = 6.25  # (2.5 m/s²)² – start moving
-        self.MOTION_STOP_SQ = 1.0   # (1.0 m/s²)² – declare rest
-        self.STOP_GRACE_SAMPLES = 80  # samples below stop threshold before rest
-        self.rest_queue = deque(maxlen=120)
-        self.main_queue = deque(maxlen=2000)
-
-    def reset_state(self):
-        super().reset_state()
-        self.rest_queue = deque(maxlen=120)
-        self.main_queue = deque(maxlen=2000)
-
-    def calc_position(self, data):
-        """Double-integrate linear acceleration segment → position (vectorised)"""
-        if data.size == 0:
-            return
-
-        delta_t = data[:, 0]
-        real_time = data[:, 1]
-        acc = data[:, 2:5]
-
-        # Velocity (Euler integration)
-        velocity = np.cumsum(delta_t[:, None] * acc, axis=0)
-
-        # Linear drift removal
-        alpha = (real_time - real_time[0]) / (real_time[-1] - real_time[0])
-        velocity -= velocity[0] + alpha[:, None] * (velocity[-1] - velocity[0])
-
-        # Position
-        position = self.prev_position + np.cumsum(delta_t[:, None] * velocity, axis=0)
-        self.prev_position[:] = position[-1]
-
-        # Enqueue down-sampled data
-        position_data = np.column_stack((real_time, position))
-        decimated_data = position_data[::self.DECIMATE_STEP]
-
-        # Add to both live data and CSV data
-        for row in decimated_data:
-            self.position_data.append(row)
-            self.csv_data.append(row)
-
-        if self.DEBUG:
-            print(position_data[-1])
-
-    def inertial_callback(self, message):
-        if not self.running:
-            return
-
-        # Reuse pre-allocated buffer
-        row = self._row_buf
-        row[1] = message.timestamp * 1e-6  # real time [s]
-        row[2] = message.gyroscope_x
-        row[3] = message.gyroscope_y
-        row[4] = message.gyroscope_z
-        row[5] = message.accelerometer_x
-        row[6] = message.accelerometer_y
-        row[7] = message.accelerometer_z
-        gyro = row[2:5]
-        acc = row[5:8]
-
-        if self.first_msg_flag:
-            row[0] = 0.0
-            self.first_msg_flag = False
-            self.prev_time = row[1]
-        else:
-            row[0] = row[1] - self.prev_time
-            self.prev_time = row[1]
-
-        gyro = self.offset.update(gyro)
-        self.ahrs.update_no_magnetometer(gyro, acc, row[0])
-        acceleration = self.G * self.ahrs.earth_acceleration
-
-        # new_row contains delta_time,real_time,acceleration(x,y,z)
-        sub_row = row[0:2]
-        new_row = np.hstack((sub_row, acceleration))
-
-        if self.is_moving_flag:
-            acc_mag_sq = acceleration.dot(acceleration)
-            if acc_mag_sq > self.MOTION_START_SQ:
-                self.main_queue.append(new_row)
-                self.counter = 0
-            elif acc_mag_sq < self.MOTION_STOP_SQ and self.counter < self.STOP_GRACE_SAMPLES:
-                self.main_queue.append(new_row)
-                self.counter += 1
-            else:
-                step_data = np.vstack(self.main_queue)
-                self.main_queue.clear()
-                self.calc_position(step_data)
-                self.rest_queue.append(new_row)
-                self.is_moving_flag = False
-        else:
-            acc_mag_sq = acceleration.dot(acceleration)
-            if acc_mag_sq < self.MOTION_STOP_SQ:
-                self.rest_queue.append(new_row)
-            else:
-                self.main_queue.extend(self.rest_queue)
-                self.main_queue.append(new_row)
-                self.rest_queue.clear()
-                self.is_moving_flag = True
 
 
 class AlgorithmManager:
     """Manages algorithm instances"""
-
+    
     def __init__(self):
+        # Create algorithm runners for each available script
         self.algorithms = {
-            "real_time": RealTimeAlgorithm(),
-            "real_time_new_alg": RealTimeNewAlgorithm()
+            "real_time": AlgorithmRunner("real_time", "real_time"),
+            "real_time_new_alg": AlgorithmRunner("real_time_new_alg", "real_time_new_alg"),
+            "real_time_v2": AlgorithmRunner("real_time_v2", "real_time_v2"),
+            "real_time_v3": AlgorithmRunner("real_time_v3", "real_time_v3")
         }
+        
         self.current_algorithm = None
+        
         # Compass calibration
         self.north_calibration_offset = 0.0  # Degrees offset from movement direction to true north
         self.is_calibrated = False
         self.current_arrow_heading = None  # Current arrow direction for compass sync
-
+    
     def get_available_algorithms(self):
         """Get list of available algorithms"""
         return list(self.algorithms.keys())
-
+    
     def start_algorithm(self, name: str) -> bool:
         """Start an algorithm"""
         if self.current_algorithm:
             self.stop_current()
-
+            
         if name not in self.algorithms:
             return False
-
+            
         algorithm = self.algorithms[name]
         if algorithm.start():
             self.current_algorithm = algorithm
             return True
         return False
-
+    
     def stop_current(self):
         """Stop current algorithm"""
         if self.current_algorithm:
             self.current_algorithm.stop()
             self.current_algorithm = None
-
+    
     def get_current_data(self) -> Optional[pd.DataFrame]:
         """Get current algorithm data"""
         if not self.current_algorithm:
@@ -468,11 +319,11 @@ class AlgorithmManager:
             return df.iloc[-1][angle_col]
         
         return None
-
+    
     def is_running(self) -> bool:
         """Check if an algorithm is running"""
         return self.current_algorithm is not None and self.current_algorithm.running
-
+    
     def calibrate_north(self):
         """Calibrate north direction based on current arrow heading"""
         if not self.current_algorithm:
