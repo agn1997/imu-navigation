@@ -89,7 +89,9 @@ def create_main_layout(algo_options: List[Dict[str, Any]]):
             "marginTop": "5vh",
             "display": "flex",
             "flexDirection": "column",
-            "gap": "20px"
+            "gap": "20px",
+            "height": "100vh",
+
         })
     ], style={
         "display": "flex",
