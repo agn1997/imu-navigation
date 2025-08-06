@@ -20,8 +20,8 @@ def create_main_layout(algo_options: List[Dict[str, Any]]):
         dcc.Interval(id="timer", interval=1000, n_intervals=0),
 
         html.Div(id="plot-container", style={
-            "width": "85%",
-            "height": "100vh",
+            "flex": "1",  # ✅ ימלא את כל המקום האפשרי
+            "minHeight": "100vh",  # ✅ גובה מינימלי מותאם למסך
             "padding": "20px",
             "boxSizing": "border-box",
             "overflow": "hidden"
@@ -40,8 +40,9 @@ def create_main_layout(algo_options: List[Dict[str, Any]]):
                 "padding": "20px",
                 "marginBottom": "20px",
                 "borderRadius": "10px",
-                "height": "200px"
-            }),
+                "minHeight": "120px",
+                "flex": "1"
+                }),
 
             html.Div([
                 html.H4("Duration", style={
@@ -55,8 +56,10 @@ def create_main_layout(algo_options: List[Dict[str, Any]]):
                 "padding": "20px",
                 "marginBottom": "20px",
                 "borderRadius": "10px",
-                "height": "200px"
-            }),
+                "minHeight": "120px",
+                "flex": "1"
+                }),
+
 
             html.Div([
                 html.H4("XIMU Status", style={
@@ -69,13 +72,20 @@ def create_main_layout(algo_options: List[Dict[str, Any]]):
             ], style={
                 "backgroundColor": "#444",
                 "padding": "20px",
+                "marginBottom": "20px",
                 "borderRadius": "10px",
-                "height": "200px"
-            }),
+                "minHeight": "120px",
+                "flex": "1"
+                }),
+
         ], style={
-            "width": "15%",
+            "width": "300px",
+            "maxWidth": "20%",
             "padding": "20px",
-            "marginTop": "150px"
+            "marginTop": "5vh",
+            "display": "flex",
+            "flexDirection": "column",
+            "gap": "20px"
         })
     ], style={
         "display": "flex",
