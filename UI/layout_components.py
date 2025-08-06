@@ -20,8 +20,8 @@ def create_main_layout(algo_options: List[Dict[str, Any]]):
         dcc.Interval(id="timer", interval=1000, n_intervals=0),
 
         html.Div(id="plot-container", style={
-            "flex": "1",  # ✅ ימלא את כל המקום האפשרי
-            "minHeight": "100vh",  # ✅ גובה מינימלי מותאם למסך
+            "flex": "1",
+            "height": "80vh",  # ✅ יתפוס תמיד 80% מגובה המסך
             "padding": "20px",
             "boxSizing": "border-box",
             "overflow": "hidden"
