@@ -19,7 +19,7 @@ def create_main_layout(algo_options: List[Dict[str, Any]]):
         dcc.Interval(id="timer", interval=1000, n_intervals=0),
 
         html.Div(id="plot-container", style={
-            "width": "75%",
+            "width": "85%",
             "height": "100vh",
             "padding": "20px",
             "boxSizing": "border-box",
@@ -38,7 +38,8 @@ def create_main_layout(algo_options: List[Dict[str, Any]]):
                 "backgroundColor": "#444",
                 "padding": "20px",
                 "marginBottom": "20px",
-                "borderRadius": "10px"
+                "borderRadius": "10px",
+                "height": "200px"
             }),
 
             html.Div([
@@ -52,7 +53,8 @@ def create_main_layout(algo_options: List[Dict[str, Any]]):
                 "backgroundColor": "#444",
                 "padding": "20px",
                 "marginBottom": "20px",
-                "borderRadius": "10px"
+                "borderRadius": "10px",
+                "height": "200px"
             }),
 
             html.Div([
@@ -66,11 +68,13 @@ def create_main_layout(algo_options: List[Dict[str, Any]]):
             ], style={
                 "backgroundColor": "#444",
                 "padding": "20px",
-                "borderRadius": "10px"
+                "borderRadius": "10px",
+                "height": "200px"
             }),
         ], style={
-            "width": "25%",
-            "padding": "20px"
+            "width": "15%",
+            "padding": "20px",
+            "marginTop": "150px"
         })
     ], style={
         "display": "flex",
