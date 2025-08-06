@@ -40,7 +40,8 @@ def create_main_layout(algo_options: List[Dict[str, Any]]):
                 "padding": "20px",
                 "marginBottom": "20px",
                 "borderRadius": "10px",
-                "minHeight": "120px",
+                "height": "20vh",
+                "minHeight": "20vh",
                 "flex": "1"
                 }),
 
@@ -56,7 +57,8 @@ def create_main_layout(algo_options: List[Dict[str, Any]]):
                 "padding": "20px",
                 "marginBottom": "20px",
                 "borderRadius": "10px",
-                "minHeight": "120px",
+                "height": "20vh",
+                "minHeight": "20vh",
                 "flex": "1"
                 }),
 
@@ -74,7 +76,9 @@ def create_main_layout(algo_options: List[Dict[str, Any]]):
                 "padding": "20px",
                 "marginBottom": "20px",
                 "borderRadius": "10px",
-                "minHeight": "120px",
+                "height": "20vh",
+
+                "minHeight": "20vh",
                 "flex": "1"
                 }),
 
