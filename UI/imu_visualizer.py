@@ -265,6 +265,17 @@ def update_plot(timer_clicks, plot_mode, show_arrows):
     
     return plot_container, str(data_count)
 
+
+def start_default_algorithm(selected_algo: str):
+    if not selected_algo:
+        return False, True, "No algorithm selected", {"color": "white", "backgroundColor": COLORS['warning']}
+
+    if algo_manager.start_algorithm(selected_algo):
+        return True, False, "Running", {"color": "white", "backgroundColor": COLORS['success']}
+    else:
+        return False, True, "Failed to start", {"color": "white", "backgroundColor": COLORS['danger']}
+
+
 # Cleanup and signal handling
 def cleanup():
     """Cleanup function called on exit"""
@@ -285,4 +296,5 @@ signal.signal(signal.SIGTERM, signal_handler)
 if __name__ == "__main__":
     print("[UI] Starting properly separated Air Navigator...")
     print(f"[UI] Available algorithms: {algo_manager.get_available_algorithms()}")
+    start_default_algorithm("real_time")
     app.run(debug=False, host='127.0.0.1', port=8055)
