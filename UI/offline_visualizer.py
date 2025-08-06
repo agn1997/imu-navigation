@@ -70,6 +70,8 @@ def get_historical_files():
     
     # Check offline_results folder
     offline_dir = Path("offline_results")
+    if not offline_dir.exists():
+        offline_dir = Path("../offline_results/")
     if offline_dir.exists():
         for csv_file in offline_dir.glob("*.csv"):
             size_mb, line_count = get_file_info(csv_file)
@@ -100,6 +102,8 @@ def get_historical_files():
     
     # Check IMU_positions_exp folder (real-time generated files)
     exp_dir = Path("UI/IMU_positions_exp")
+    if not exp_dir.exists():
+        exp_dir = Path("./IMU_positions_exp/")
     if exp_dir.exists():
         for csv_file in exp_dir.glob("*_positions_*.csv"):
             size_mb, line_count = get_file_info(csv_file)

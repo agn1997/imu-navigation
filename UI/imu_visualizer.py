@@ -459,6 +459,35 @@ class AlgorithmManager:
         if not self.current_algorithm:
             return None
         return self.current_algorithm.get_recent_data()
+    
+    def has_angle_data(self) -> bool:
+        """Check if current data includes angle/heading column"""
+        df = self.get_current_data()
+        if df is None or df.empty:
+            return False
+        # Check for common angle column names
+        angle_columns = ['Angle[deg]', 'Heading[deg]', 'Bearing[deg]', 'Yaw[deg]', 'Angle', 'Heading']
+        return any(col in df.columns for col in angle_columns)
+    
+    def get_sensor_heading(self) -> Optional[float]:
+        """Get heading from sensor data (if available in CSV)"""
+        df = self.get_current_data()
+        if df is None or df.empty:
+            return None
+
+        # Find angle column
+        angle_columns = ['Angle[deg]', 'Heading[deg]', 'Bearing[deg]', 'Yaw[deg]', 'Angle', 'Heading']
+        angle_col = None
+        for col in angle_columns:
+            if col in df.columns:
+                angle_col = col
+                break
+        
+        if angle_col and len(df) > 0:
+            # Return most recent angle value
+            return df.iloc[-1][angle_col]
+        
+        return None
 
     def is_running(self) -> bool:
         """Check if an algorithm is running"""
@@ -554,7 +583,7 @@ app.layout = html.Div([
     ], className="jumbotron jumbotron-fluid", style={"padding": "2rem 1rem"}),
 
     # Control Panel
-    html.Div([
+                html.Div([
         html.Div([
             html.H4("Algorithm Selection", className="mb-3"),
             dcc.Dropdown(
@@ -605,28 +634,17 @@ app.layout = html.Div([
             
             html.Div([
                 html.H6("Navigation Compass:", className="mb-2 mt-3"),
+                html.Div(id="compass-container"),
+                html.Button(
+                    "📍 Calibrate North", 
+                    id="btn-calibrate-north", 
+                    className="btn btn-outline-primary btn-sm",
+                    style={"width": "100%", "marginTop": "10px"}
+                ),
                 html.Div([
-                    # Compass display
-                    html.Div(id="compass-display", style={
-                        "width": "100px", 
-                        "height": "100px", 
-                        "border": "2px solid #28a745",
-                        "border-radius": "50%",
-                        "position": "relative",
-                        "margin": "10px auto",
-                        "background": "linear-gradient(135deg, #e8f5e8 0%, #f8f9fa 100%)"
-                    }),
-                    html.Button(
-                        "📍 Calibrate North", 
-                        id="btn-calibrate-north", 
-                        className="btn btn-outline-primary btn-sm",
-                        style={"width": "100%"}
-                    ),
-                    html.Div([
-                        html.Small("Heading: ", className="text-muted"),
-                        html.Small("--°", id="current-heading", className="font-weight-bold text-primary")
-                    ], className="text-center mt-2")
-                ])
+                    html.Small("Heading: ", className="text-muted"),
+                    html.Small("--°", id="current-heading", className="font-weight-bold text-primary")
+                ], className="text-center mt-2")
             ])
         ], className="col-md-6")
     ], className="row mb-4"),
@@ -698,8 +716,8 @@ def update_plot(timer_clicks, plot_mode, show_arrows):
 
     if plot_mode == "3d":
         fig = go.Figure([go.Scatter3d(
-            x=x, y=y, z=z,
-            mode="lines+markers",
+                        x=x, y=y, z=z, 
+                        mode="lines+markers",
             line=dict(color="#28a745", width=3),
             marker=dict(size=2, color="#28a745"),
             name="Position"
@@ -743,8 +761,8 @@ def update_plot(timer_clicks, plot_mode, show_arrows):
         
         fig.update_layout(
             scene=dict(
-                xaxis_title="X[m]",
-                yaxis_title="Y[m]",
+                xaxis_title="X[m]", 
+                yaxis_title="Y[m]", 
                 zaxis_title="Z[m]",
                 aspectmode='cube'
             ),
@@ -754,7 +772,7 @@ def update_plot(timer_clicks, plot_mode, show_arrows):
         )
     else:
         fig = go.Figure([go.Scatter(
-            x=x, y=y,
+            x=x, y=y, 
             mode="lines+markers",
             line=dict(color="#28a745", width=3),
             marker=dict(size=4, color="#28a745"),
@@ -809,8 +827,8 @@ def update_plot(timer_clicks, plot_mode, show_arrows):
             fig.update_layout(annotations=annotations)
         
         fig.update_layout(
-            xaxis_title="X[m]",
-            yaxis_title="Y[m]",
+                        xaxis_title="X[m]", 
+                        yaxis_title="Y[m]",
             title="Live IMU Position Tracking (2D)" + (" with Direction Arrows" if show_direction_arrows else ""),
             xaxis=dict(scaleanchor="y", scaleratio=1),
             showlegend=False,
@@ -818,9 +836,9 @@ def update_plot(timer_clicks, plot_mode, show_arrows):
         )
 
     return html.Div([
-        dcc.Graph(
+                    dcc.Graph(
             figure=fig,
-            config={
+                        config={
                 "displayModeBar": True,
                 "scrollZoom": True,
                 "doubleClick": "autosize"
@@ -842,73 +860,120 @@ def handle_calibrate_north(n_clicks):
     else:
         return "❌ Calibration Failed", "btn btn-warning btn-sm"
 
+def create_compass_widget(title, heading, color="#28a745", size="100px"):
+    """Create a single compass widget"""
+    if heading is None:
+        # No data compass
+        return html.Div([
+            html.H6(title, className="text-center mb-2", style={"fontSize": "12px"}),
+            html.Div([
+                html.Div("N", style={
+                    "position": "absolute", "top": "5px", "left": "50%", 
+                    "transform": "translateX(-50%)", "font-weight": "bold", "color": "#666"
+                }),
+                html.Div("S", style={
+                    "position": "absolute", "bottom": "5px", "left": "50%", 
+                    "transform": "translateX(-50%)", "font-weight": "bold", "color": "#666"
+                }),
+                html.Div("E", style={
+                    "position": "absolute", "top": "50%", "right": "5px", 
+                    "transform": "translateY(-50%)", "font-weight": "bold", "color": "#666"
+                }),
+                html.Div("W", style={
+                    "position": "absolute", "top": "50%", "left": "5px", 
+                    "transform": "translateY(-50%)", "font-weight": "bold", "color": "#666"
+                }),
+                html.Div("🧭", style={
+                    "position": "absolute", "top": "50%", "left": "50%", 
+                    "transform": "translate(-50%, -50%)", "font-size": "20px", "opacity": "0.5"
+                })
+            ], style={
+                "position": "relative", "width": size, "height": size,
+                "border": f"2px solid {color}", "border-radius": "50%",
+                "background": "linear-gradient(135deg, #e8f5e8 0%, #f8f9fa 100%)",
+                "margin": "0 auto"
+            }),
+            html.Div("--°", className="text-center mt-1", style={"fontSize": "10px", "color": "#666"})
+        ])
+    else:
+        # Active compass with needle
+        return html.Div([
+            html.H6(title, className="text-center mb-2", style={"fontSize": "12px"}),
+            html.Div([
+                html.Div("N", style={
+                    "position": "absolute", "top": "5px", "left": "50%", 
+                    "transform": "translateX(-50%)", "font-weight": "bold", "color": color
+                }),
+                html.Div("S", style={
+                    "position": "absolute", "bottom": "5px", "left": "50%", 
+                    "transform": "translateX(-50%)", "font-weight": "bold", "color": "#666"
+                }),
+                html.Div("E", style={
+                    "position": "absolute", "top": "50%", "right": "5px", 
+                    "transform": "translateY(-50%)", "font-weight": "bold", "color": "#666"
+                }),
+                html.Div("W", style={
+                    "position": "absolute", "top": "50%", "left": "5px", 
+                    "transform": "translateY(-50%)", "font-weight": "bold", "color": "#666"
+                }),
+                html.Div("📍", style={
+                    "position": "absolute", "top": "50%", "left": "50%", 
+                    "transform": f"translate(-50%, -50%) rotate({heading}deg)",
+                    "transform-origin": "center", "font-size": "16px", "color": "#dc3545",
+                    "transition": "transform 0.5s ease"
+                })
+            ], style={
+                "position": "relative", "width": size, "height": size,
+                "border": f"2px solid {color}", "border-radius": "50%",
+                "background": "linear-gradient(135deg, #e8f5e8 0%, #f8f9fa 100%)",
+                "margin": "0 auto"
+            }),
+            html.Div(f"{heading:.0f}°", className="text-center mt-1", style={"fontSize": "10px", "fontWeight": "bold", "color": color})
+        ])
+
 @callback(
-    Output("compass-display", "children"),
+    Output("compass-container", "children"),
     Output("current-heading", "children"),
     Input("timer", "n_intervals")
 )
 def update_compass(timer_clicks):
+    has_angle = algo_manager.has_angle_data()
+    sensor_heading = algo_manager.get_sensor_heading()
     compass_heading = algo_manager.get_compass_heading()
     
-    if compass_heading is None:
-        # No calibration or no movement data
+    # Determine display mode
+    if has_angle and algo_manager.is_calibrated:
+        # DUAL COMPASS MODE: Show sensor heading + calibrated heading
         compass_content = html.Div([
-            html.Div("N", style={
-                "position": "absolute", "top": "5px", "left": "50%", 
-                "transform": "translateX(-50%)", "font-weight": "bold", "color": "#666"
-            }),
-            html.Div("S", style={
-                "position": "absolute", "bottom": "5px", "left": "50%", 
-                "transform": "translateX(-50%)", "font-weight": "bold", "color": "#666"
-            }),
-            html.Div("E", style={
-                "position": "absolute", "top": "50%", "right": "5px", 
-                "transform": "translateY(-50%)", "font-weight": "bold", "color": "#666"
-            }),
-            html.Div("W", style={
-                "position": "absolute", "top": "50%", "left": "5px", 
-                "transform": "translateY(-50%)", "font-weight": "bold", "color": "#666"
-            }),
-            html.Div("🧭", style={
-                "position": "absolute", "top": "50%", "left": "50%", 
-                "transform": "translate(-50%, -50%)", "font-size": "20px", "opacity": "0.5"
-            })
-        ], style={"position": "relative", "width": "100%", "height": "100%"})
+            html.Div([
+                create_compass_widget("Sensor", sensor_heading, "#007bff", "85px")
+            ], className="col-6"),
+            html.Div([
+                create_compass_widget("Calibrated", compass_heading, "#28a745", "85px")
+            ], className="col-6")
+        ], className="row")
         
-        heading_text = "Not calibrated" if not algo_manager.is_calibrated else "No movement"
-        
+        if sensor_heading is not None and compass_heading is not None:
+            heading_text = f"S:{sensor_heading:.0f}° | C:{compass_heading:.0f}°"
+        elif sensor_heading is not None:
+            heading_text = f"Sensor: {sensor_heading:.0f}°"
+        else:
+            heading_text = "No data"
+            
     else:
-        # Calculate needle rotation (compass heading is 0° = North)
-        needle_rotation = compass_heading
-        
-        compass_content = html.Div([
-            # Cardinal directions
-            html.Div("N", style={
-                "position": "absolute", "top": "5px", "left": "50%", 
-                "transform": "translateX(-50%)", "font-weight": "bold", "color": "#28a745"
-            }),
-            html.Div("S", style={
-                "position": "absolute", "bottom": "5px", "left": "50%", 
-                "transform": "translateX(-50%)", "font-weight": "bold", "color": "#666"
-            }),
-            html.Div("E", style={
-                "position": "absolute", "top": "50%", "right": "5px", 
-                "transform": "translateY(-50%)", "font-weight": "bold", "color": "#666"
-            }),
-            html.Div("W", style={
-                "position": "absolute", "top": "50%", "left": "5px", 
-                "transform": "translateY(-50%)", "font-weight": "bold", "color": "#666"
-            }),
-            # Compass needle pointing to current heading
-            html.Div("📍", style={
-                "position": "absolute", "top": "50%", "left": "50%", 
-                "transform": f"translate(-50%, -50%) rotate({needle_rotation}deg)",
-                "transform-origin": "center", "font-size": "16px", "color": "#dc3545",
-                "transition": "transform 0.5s ease"
-            })
-        ], style={"position": "relative", "width": "100%", "height": "100%"})
-        
-        heading_text = f"{compass_heading:.0f}°"
+        # SINGLE COMPASS MODE: Show calculated or calibrated heading
+        if has_angle and sensor_heading is not None:
+            # Use sensor data
+            compass_content = create_compass_widget("Sensor Heading", sensor_heading, "#007bff", "100px")
+            heading_text = f"{sensor_heading:.0f}°"
+        elif compass_heading is not None:
+            # Use calibrated movement-based heading
+            compass_content = create_compass_widget("Movement Heading", compass_heading, "#28a745", "100px")
+            heading_text = f"{compass_heading:.0f}°"
+        else:
+            # No heading available
+            compass_content = create_compass_widget("No Heading", None, "#6c757d", "100px")
+            heading_text = "Not calibrated" if not algo_manager.is_calibrated else "No movement"
     
     return compass_content, heading_text
 
