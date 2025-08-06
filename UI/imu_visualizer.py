@@ -67,6 +67,7 @@ def manage_algorithm(start_clicks, stop_clicks, selected_algo):
         return False, True, "Stopped", {"color": "white", "backgroundColor": COLORS['muted']}
 
 
+
 @callback(
     Output("btn-calibrate-north", "children"),
     Output("btn-calibrate-north", "className"),
