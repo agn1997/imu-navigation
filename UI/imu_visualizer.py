@@ -21,7 +21,7 @@ from algorithm_manager import AlgorithmManager
 
 # Dash App Setup
 algo_manager = AlgorithmManager()
-app = dash.Dash(__name__, external_stylesheets=["https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css"])
+app = dash.Dash(__name__, external_stylesheets=["https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css"], suppress_callback_exceptions=True)
 app.title = "Air Navigator Control"
 
 # Create algorithm options using the imported layout
@@ -32,6 +32,7 @@ for algo_name in algo_manager.get_available_algorithms():
 
 # Use the separated layout
 app.layout = create_main_layout(algo_options)
+
 
 # Real working callbacks using separated algorithm manager
 @callback(
@@ -62,8 +63,11 @@ def manage_algorithm(start_clicks, stop_clicks, selected_algo):
 
     # Default state
     if algo_manager.is_running():
+        print("running")
+
         return True, False, "Running", {"color": "white", "backgroundColor": COLORS['success']}
     else:
+        print("stopped")
         return False, True, "Stopped", {"color": "white", "backgroundColor": COLORS['muted']}
 
 
@@ -111,10 +115,10 @@ def update_compass(timer_clicks):
 
 @callback(
     Output("plot-container", "children"),
-    Output("data-count", "children"),
+    Output("data-count", "data"),
     Input("timer", "n_intervals"),
-    State("plot-mode", "value"),
-    State("show-arrows", "value")
+    State("plot-mode", "data"),
+    State("show-arrows", "data")
 )
 def update_plot(timer_clicks, plot_mode, show_arrows):
     df = algo_manager.get_current_data()
@@ -131,25 +135,37 @@ def update_plot(timer_clicks, plot_mode, show_arrows):
     show_direction_arrows = show_arrows and "arrows" in show_arrows
 
     if plot_mode == "3d":
-        fig = go.Figure([go.Scatter3d(
-            x=x, y=y, z=z,
-            mode="lines+markers",
-            line=dict(color=COLORS['primary'], width=3),
-            marker=dict(size=2, color=COLORS['primary']),
-            name="Position"
-        )])
-        
         fig.update_layout(
-            scene=dict(
-                xaxis_title="X[m]",
-                yaxis_title="Y[m]",
-                zaxis_title="Z[m]",
-                aspectmode='cube'
-            ),
             title="Live IMU Position Tracking (3D)",
+            scene=dict(
+                aspectmode='cube',
+                xaxis=dict(
+                    title="X[m]",
+                    color="white",
+                    gridcolor="white",
+                    zerolinecolor="white",
+                    showbackground=False
+                ),
+                yaxis=dict(
+                    title="Y[m]",
+                    color="white",
+                    gridcolor="white",
+                    zerolinecolor="white",
+                    showbackground=False
+                ),
+                zaxis=dict(
+                    title="Z[m]",
+                    color="white",
+                    gridcolor="white",
+                    zerolinecolor="white",
+                    showbackground=False
+                )
+            ),
             showlegend=False,
             height=900,
-            margin=dict(t=30, b=20, l=30, r=20)
+            margin=dict(t=30, b=20, l=30, r=20),
+            paper_bgcolor='rgba(0,0,0,0)',
+            plot_bgcolor='rgba(0,0,0,0)'
         )
     else:
         fig = go.Figure([go.Scatter(
@@ -237,15 +253,28 @@ def update_plot(timer_clicks, plot_mode, show_arrows):
                 name="Current Position",
                 showlegend=False
             ))
-        
+
         fig.update_layout(
-            xaxis_title="X[m]",
-            yaxis_title="Y[m]",
             title="Live IMU Position Tracking (2D)" + (" with Direction Arrows" if show_direction_arrows else ""),
-            xaxis=dict(scaleanchor="y", scaleratio=1),
+            xaxis=dict(
+                title="X[m]",
+                color="white",  # Axis title + tick labels
+                gridcolor="white",  # Grid lines
+                zerolinecolor="white",  # Zero line
+                scaleanchor="y",
+                scaleratio=1
+            ),
+            yaxis=dict(
+                title="Y[m]",
+                color="white",
+                gridcolor="white",
+                zerolinecolor="white"
+            ),
             showlegend=False,
             height=900,
-            margin = dict(t=30, b=20, l=30, r=20)
+            margin=dict(t=30, b=20, l=30, r=20),
+            paper_bgcolor='rgba(0,0,0,0)',
+            plot_bgcolor='rgba(0,0,0,0)'
         )
 
     # Create plot container using imported layout

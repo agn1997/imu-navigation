@@ -15,6 +15,7 @@ def create_main_layout(algo_options: List[Dict[str, Any]]):
         dcc.Store(id="show-arrows", data=["arrows"]),
         dcc.Store(id="data-count", data="0"),
         # 👇 This makes sure it’s rendered
+        dcc.Interval(id="startup-check", interval=100, n_intervals=0, max_intervals=1),
         dcc.Interval(id="on-init-trigger", interval=500, n_intervals=0, max_intervals=1),
         dcc.Interval(id="timer", interval=1000, n_intervals=0),
 
