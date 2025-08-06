@@ -1,16 +1,13 @@
 """IMU Visualizer - Properly separated version with working compass"""
 import os, pathlib, signal, sys, threading, time
-from collections import deque
-from datetime import datetime
 from typing import Dict, Any, Optional, List
 import numpy as np, pandas as pd
 import dash
 from dash import html, dcc, callback, Input, Output, State
 import plotly.graph_objects as go
 import plotly.express as px
-import ximu3, imufusion
 
-# Import layout components  
+# Import separated components
 from layout_components import (
     create_main_layout, 
     create_compass_widget, 
@@ -18,87 +15,9 @@ from layout_components import (
     create_single_compass,
     COLORS
 )
+from algorithm_manager import AlgorithmManager
 
-# Algorithm classes (keeping them here for now - business logic)
-class BaseAlgorithm:
-    """Base class for IMU algorithms"""
-    def __init__(self, name: str):
-        self.name = name
-        self.running = False
-        self.connection = None
-        self.G = 9.80665
-        self.DEBUG = False
-        self.OUTPUT_FREQ_HZ = 5
-        self.sample_rate = 400
-        self.DECIMATE_STEP = int(self.sample_rate / self.OUTPUT_FREQ_HZ)
-        self.position_data = deque(maxlen=1000)
-        self.csv_data = []
-        self.csv_file_path = None
-        self.reset_state()
-
-    def reset_state(self):
-        self.first_msg_flag = True
-        self.prev_time = 0.0
-        self.is_moving_flag = False
-        self.counter = 0
-        self.prev_position = np.zeros(3)
-        self.position_data.clear()
-        self.csv_data.clear()
-        self.offset = imufusion.Offset(self.sample_rate)
-        self.ahrs = imufusion.Ahrs()
-        self.ahrs.settings = imufusion.Settings(imufusion.CONVENTION_NWU, 0.5, 2000, 10, 0, 5 * self.sample_rate)
-        self._row_buf = np.empty(8, dtype=float)
-
-    def get_recent_data(self) -> Optional[pd.DataFrame]:
-        if not self.position_data:
-            return None
-        data_list = list(self.position_data)
-        if not data_list:
-            return None
-        return pd.DataFrame(data_list, columns=["Time from start[s]", "X[m]", "Y[m]", "Z[m]"])
-
-    def start(self): return False  # Simplified for demo
-    def stop(self): pass
-    def connect_imu(self): return False
-    def calc_position(self, data): pass
-    def inertial_callback(self, message): pass
-    def quaternion_callback(self, message): pass
-    def flush_csv(self): pass
-    def setup_csv_output(self): pass
-
-class RealTimeAlgorithm(BaseAlgorithm):
-    def __init__(self):
-        super().__init__("real_time")
-
-class RealTimeNewAlgorithm(BaseAlgorithm):  
-    def __init__(self):
-        super().__init__("real_time_new_alg")
-
-class AlgorithmManager:
-    """Manages algorithm instances"""
-    def __init__(self):
-        self.algorithms = {
-            "real_time": RealTimeAlgorithm(),
-            "real_time_new_alg": RealTimeNewAlgorithm()
-        }
-        self.current_algorithm = None
-        self.north_calibration_offset = 0.0
-        self.is_calibrated = False
-
-    def get_available_algorithms(self):
-        return list(self.algorithms.keys())
-
-    def start_algorithm(self, name: str) -> bool:
-        return False  # Simplified for demo
-
-    def stop_current(self): pass
-    def get_current_data(self): return None
-    def has_angle_data(self): return False
-    def get_sensor_heading(self): return None
-    def is_running(self): return False
-    def calibrate_north(self): return False
-    def calculate_current_heading(self, df): return None
-    def get_compass_heading(self): return None
+# Algorithm management now imported from separate file
 
 # Dash App Setup
 algo_manager = AlgorithmManager()
@@ -114,15 +33,92 @@ for algo_name in algo_manager.get_available_algorithms():
 # Use the separated layout
 app.layout = create_main_layout(algo_options)
 
-# Simple callbacks for demo
+# Real working callbacks using separated algorithm manager
+@callback(
+    Output("btn-start", "disabled"),
+    Output("btn-stop", "disabled"),
+    Output("status-led", "children"),
+    Output("status-led", "style"),
+    Input("btn-start", "n_clicks"),
+    Input("btn-stop", "n_clicks"),
+    State("algo-dropdown", "value"),
+    prevent_initial_call=True
+)
+def manage_algorithm(start_clicks, stop_clicks, selected_algo):
+    ctx = dash.callback_context.triggered_id
+
+    if ctx == "btn-start":
+        if not selected_algo:
+            return False, True, "No algorithm selected", {"color": "white", "backgroundColor": COLORS['warning']}
+
+        if algo_manager.start_algorithm(selected_algo):
+            return True, False, "Running", {"color": "white", "backgroundColor": COLORS['success']}
+        else:
+            return False, True, "Failed to start", {"color": "white", "backgroundColor": COLORS['danger']}
+
+    elif ctx == "btn-stop":
+        algo_manager.stop_current()
+        return False, True, "Stopped", {"color": "white", "backgroundColor": COLORS['muted']}
+
+    # Default state
+    if algo_manager.is_running():
+        return True, False, "Running", {"color": "white", "backgroundColor": COLORS['success']}
+    else:
+        return False, True, "Stopped", {"color": "white", "backgroundColor": COLORS['muted']}
+
+
+@callback(
+    Output("btn-calibrate-north", "children"),
+    Output("btn-calibrate-north", "className"),
+    Input("btn-calibrate-north", "n_clicks"),
+    prevent_initial_call=True
+)
+def handle_calibrate_north(n_clicks):
+    if n_clicks and algo_manager.calibrate_north():
+        return "✅ North Calibrated", "btn btn-success btn-sm"
+    else:
+        return "❌ Calibration Failed", "btn btn-warning btn-sm"
+
+
 @callback(
     Output("compass-container", "children"),
     Output("current-heading", "children"),
     Input("timer", "n_intervals")
 )
 def update_compass(timer_clicks):
-    # Demo: Show a simple compass
-    return create_single_compass("No Heading", None, COLORS['muted']), "Not calibrated"
+    has_angle = algo_manager.has_angle_data()
+    sensor_heading = algo_manager.get_sensor_heading()
+    compass_heading = algo_manager.get_compass_heading()
+    
+    # Determine display mode based on data and calibration state
+    if has_angle and algo_manager.is_calibrated:
+        # DUAL COMPASS MODE: Show sensor heading + calibrated heading
+        compass_content = create_dual_compass(sensor_heading, compass_heading)
+        
+        if sensor_heading is not None and compass_heading is not None:
+            heading_text = f"S:{sensor_heading:.0f}° | C:{compass_heading:.0f}°"
+        elif sensor_heading is not None:
+            heading_text = f"Sensor: {sensor_heading:.0f}°"
+        else:
+            heading_text = "No data"
+            
+    else:
+        # SINGLE COMPASS MODE: Show calculated or calibrated heading
+        if has_angle and sensor_heading is not None:
+            # Use sensor data
+            compass_content = create_single_compass("Sensor Heading", sensor_heading, COLORS['secondary'])
+            heading_text = f"{sensor_heading:.0f}°"
+        elif compass_heading is not None:
+            # Use calibrated movement-based heading
+            compass_content = create_single_compass("Movement Heading", compass_heading, COLORS['primary'])
+            heading_text = f"{compass_heading:.0f}°"
+        else:
+            # No heading available
+            compass_content = create_single_compass("No Heading", None, COLORS['muted'])
+            heading_text = "Not calibrated" if not algo_manager.is_calibrated else "No movement"
+    
+    return compass_content, heading_text
+
 
 @callback(
     Output("plot-container", "children"),
@@ -132,29 +128,127 @@ def update_compass(timer_clicks):
     State("show-arrows", "value")
 )
 def update_plot(timer_clicks, plot_mode, show_arrows):
-    return html.Div([html.H5("No data available", style={"textAlign": "center", "color": COLORS['muted']})]), "0"
+    df = algo_manager.get_current_data()
 
-@callback(
-    Output("btn-start", "disabled"),
-    Output("btn-stop", "disabled"), 
-    Output("status-led", "children"),
-    Output("status-led", "style"),
-    Input("btn-start", "n_clicks"),
-    Input("btn-stop", "n_clicks"),
-    State("algo-dropdown", "value"),
-    prevent_initial_call=True
-)
-def manage_algorithm(start_clicks, stop_clicks, selected_algo):
-    return False, True, "Stopped", {"color": "white", "backgroundColor": COLORS['muted']}
+    if df is None or df.empty:
+        return html.Div([html.H5("No data available", style={"textAlign": "center", "color": COLORS['muted']})]), "0"
 
-@callback(
-    Output("btn-calibrate-north", "children"),
-    Output("btn-calibrate-north", "className"),
-    Input("btn-calibrate-north", "n_clicks"),
-    prevent_initial_call=True
-)
-def handle_calibrate_north(n_clicks):
-    return "❌ Calibration Failed", "btn btn-warning btn-sm"
+    # Create plot using imported layout components
+    x, y, z = df["X[m]"], df["Y[m]"], df["Z[m]"]
+    data_count = len(df)
+    show_direction_arrows = show_arrows and "arrows" in show_arrows
+
+    if plot_mode == "3d":
+        fig = go.Figure([go.Scatter3d(
+            x=x, y=y, z=z,
+            mode="lines+markers",
+            line=dict(color=COLORS['primary'], width=3),
+            marker=dict(size=2, color=COLORS['primary']),
+            name="Position"
+        )])
+        
+        fig.update_layout(
+            scene=dict(
+                xaxis_title="X[m]",
+                yaxis_title="Y[m]",
+                zaxis_title="Z[m]",
+                aspectmode='cube'
+            ),
+            title="Live IMU Position Tracking (3D)",
+            showlegend=False,
+            height=600
+        )
+    else:
+        fig = go.Figure([go.Scatter(
+            x=x, y=y,
+            mode="lines+markers",
+            line=dict(color=COLORS['primary'], width=3),
+            marker=dict(size=4, color=COLORS['primary']),
+            name="Position"
+        )])
+        
+        # Add 2D arrows if enabled
+        if show_direction_arrows and len(df) >= 2:
+            annotations = []
+            min_distance = 0.5
+            max_arrows = 8
+            
+            movements = []
+            for i in range(1, len(df)):
+                start_x, start_y = df.iloc[i-1]["X[m]"], df.iloc[i-1]["Y[m]"]
+                end_x, end_y = df.iloc[i]["X[m]"], df.iloc[i]["Y[m]"]
+                distance = np.sqrt((end_x - start_x)**2 + (end_y - start_y)**2)
+                
+                if distance >= min_distance:
+                    movements.append((i, start_x, start_y, end_x, end_y, distance))
+            
+            movements.sort(key=lambda x: x[5], reverse=True)
+            movements = movements[:max_arrows]
+            movements.sort(key=lambda x: x[0])
+            
+            for _, start_x, start_y, end_x, end_y, distance in movements:
+                annotations.append(dict(
+                    x=end_x, y=end_y,
+                    ax=start_x, ay=start_y,
+                    xref='x', yref='y',
+                    axref='x', ayref='y',
+                    showarrow=True,
+                    arrowhead=2,
+                    arrowsize=1.2,
+                    arrowwidth=2.5,
+                    arrowcolor="#ff6b6b",
+                    text=f"→ {distance:.1f}m",
+                    textangle=0,
+                    font=dict(color="#ff6b6b", size=9),
+                    bgcolor="rgba(255, 255, 255, 0.9)",
+                    bordercolor="#ff6b6b",
+                    borderwidth=1,
+                    borderpad=2
+                ))
+            
+            fig.update_layout(annotations=annotations)
+        
+        fig.update_layout(
+            xaxis_title="X[m]",
+            yaxis_title="Y[m]",
+            title="Live IMU Position Tracking (2D)" + (" with Direction Arrows" if show_direction_arrows else ""),
+            xaxis=dict(scaleanchor="y", scaleratio=1),
+            showlegend=False,
+            height=600
+        )
+
+    # Create plot container using imported layout
+    plot_container = html.Div([
+        dcc.Graph(
+            figure=fig,
+            config={
+                "displayModeBar": True,
+                "scrollZoom": True,
+                "doubleClick": "autosize"
+            }
+        ),
+        html.P(f"Algorithm: {algo_manager.current_algorithm.name if algo_manager.current_algorithm else 'None'}",
+               style={"textAlign": "center", "color": COLORS['muted'], "fontSize": "12px"})
+    ])
+    
+    return plot_container, str(data_count)
+
+# Cleanup and signal handling
+def cleanup():
+    """Cleanup function called on exit"""
+    print("[UI] Cleaning up...")
+    algo_manager.stop_current()
+
+import atexit
+atexit.register(cleanup)
+
+# Signal handlers
+def signal_handler(signum, frame):
+    cleanup()
+    sys.exit(0)
+
+signal.signal(signal.SIGINT, signal_handler)
+signal.signal(signal.SIGTERM, signal_handler)
 
 if __name__ == "__main__":
     print("[UI] Starting properly separated Air Navigator...")
