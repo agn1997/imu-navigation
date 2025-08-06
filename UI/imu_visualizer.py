@@ -148,7 +148,8 @@ def update_plot(timer_clicks, plot_mode, show_arrows):
             ),
             title="Live IMU Position Tracking (3D)",
             showlegend=False,
-            height=600
+            height=900,
+            margin=dict(t=30, b=20, l=30, r=20)
         )
     else:
         fig = go.Figure([go.Scatter(
@@ -243,7 +244,8 @@ def update_plot(timer_clicks, plot_mode, show_arrows):
             title="Live IMU Position Tracking (2D)" + (" with Direction Arrows" if show_direction_arrows else ""),
             xaxis=dict(scaleanchor="y", scaleratio=1),
             showlegend=False,
-            height=600
+            height=900,
+            margin = dict(t=30, b=20, l=30, r=20)
         )
 
     # Create plot container using imported layout

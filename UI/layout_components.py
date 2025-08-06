@@ -10,65 +10,74 @@ COLORS = {
 }
 
 def create_main_layout(algo_options: List[Dict[str, Any]]):
-    dcc.Interval(id="on-init-trigger", interval=500, n_intervals=0, max_intervals=1),
     return html.Div([
-    # Left: Plotly graph
-    html.Div(id="plot-container"),
+        dcc.Store(id="plot-mode", data="2d"),
+        dcc.Store(id="show-arrows", data=["arrows"]),
+        dcc.Store(id="data-count", data="0"),
+        # 👇 This makes sure it’s rendered
+        dcc.Interval(id="on-init-trigger", interval=500, n_intervals=0, max_intervals=1),
+        dcc.Interval(id="timer", interval=1000, n_intervals=0),
 
-    # Right: Box A, B, C with headers and space for data
-    html.Div([
-        html.Div([
-            html.H4("Distance", style={
-                "marginBottom": "10px",
-                "borderBottom": "2px solid #888",
-                "color": "white"
-            }),
-            html.Div("Data goes here", id="box-a-content", style={"color": "white"})
-        ], style={
-            "backgroundColor": "#444",
+        html.Div(id="plot-container", style={
+            "width": "75%",
+            "height": "100vh",
             "padding": "20px",
-            "marginBottom": "20px",
-            "borderRadius": "10px"
+            "boxSizing": "border-box",
+            "overflow": "hidden"
         }),
 
         html.Div([
-            html.H4("Duration", style={
-                "marginBottom": "10px",
-                "borderBottom": "2px solid #888",
-                "color": "white"
+            html.Div([
+                html.H4("Distance", style={
+                    "marginBottom": "10px",
+                    "borderBottom": "2px solid #888",
+                    "color": "white"
+                }),
+                html.Div("Data goes here", id="box-a-content", style={"color": "white"})
+            ], style={
+                "backgroundColor": "#444",
+                "padding": "20px",
+                "marginBottom": "20px",
+                "borderRadius": "10px"
             }),
-            html.Div("Data goes here", id="box-b-content", style={"color": "white"})
-        ], style={
-            "backgroundColor": "#444",
-            "padding": "20px",
-            "marginBottom": "20px",
-            "borderRadius": "10px"
-        }),
 
-        html.Div([
-            html.H4("XIMU Status", style={
-                "marginBottom": "10px",
-                "borderBottom": "2px solid #888",
-                "color": "white"
+            html.Div([
+                html.H4("Duration", style={
+                    "marginBottom": "10px",
+                    "borderBottom": "2px solid #888",
+                    "color": "white"
+                }),
+                html.Div("Data goes here", id="box-b-content", style={"color": "white"})
+            ], style={
+                "backgroundColor": "#444",
+                "padding": "20px",
+                "marginBottom": "20px",
+                "borderRadius": "10px"
             }),
-            html.Div(html.Span("Stopped", id="status-led", className="badge",
-                style={"color": "white", "backgroundColor": 'transparent'}))
+
+            html.Div([
+                html.H4("XIMU Status", style={
+                    "marginBottom": "10px",
+                    "borderBottom": "2px solid #888",
+                    "color": "white"
+                }),
+                html.Div(html.Span("Stopped", id="status-led", className="badge",
+                                   style={"color": "white", "backgroundColor": 'transparent'}))
+            ], style={
+                "backgroundColor": "#444",
+                "padding": "20px",
+                "borderRadius": "10px"
+            }),
         ], style={
-            "backgroundColor": "#444",
-            "padding": "20px",
-            "borderRadius": "10px"
-        }),
+            "width": "25%",
+            "padding": "20px"
+        })
     ], style={
-        "width": "25%",
-        "padding": "20px"
+        "display": "flex",
+        "flexDirection": "row",
+        "height": "100vh",
+        "backgroundColor": "#1e1e1e"
     })
-
-], style={
-    "display": "flex",
-    "flexDirection": "row",
-    "height": "100vh",
-    "backgroundColor": "#1e1e1e"
-})
 
     """Create the complete application layout"""
     # return html.Div([
