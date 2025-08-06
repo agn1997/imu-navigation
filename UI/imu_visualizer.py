@@ -424,6 +424,9 @@ class AlgorithmManager:
             "real_time_new_alg": RealTimeNewAlgorithm()
         }
         self.current_algorithm = None
+        # Compass calibration
+        self.north_calibration_offset = 0.0  # Degrees offset from movement direction to true north
+        self.is_calibrated = False
 
     def get_available_algorithms(self):
         """Get list of available algorithms"""
@@ -460,6 +463,63 @@ class AlgorithmManager:
     def is_running(self) -> bool:
         """Check if an algorithm is running"""
         return self.current_algorithm is not None and self.current_algorithm.running
+
+    def calibrate_north(self):
+        """Calibrate north direction based on current movement heading"""
+        if not self.current_algorithm:
+            return False
+        
+        df = self.get_current_data()
+        if df is None or len(df) < 2:
+            return False
+        
+        # Calculate current movement direction
+        current_heading = self.calculate_current_heading(df)
+        if current_heading is not None:
+            # Set this direction as north (0 degrees)
+            self.north_calibration_offset = -current_heading
+            self.is_calibrated = True
+            return True
+        return False
+    
+    def calculate_current_heading(self, df) -> Optional[float]:
+        """Calculate current heading from recent movement (returns degrees from east, CCW)"""
+        if df is None or len(df) < 2:
+            return None
+        
+        # Use recent significant movement for heading calculation
+        min_distance = 0.3  # Minimum movement for reliable heading
+        
+        # Look for the most recent significant movement
+        for i in range(len(df) - 1, 0, -1):
+            x1, y1 = df.iloc[i-1]["X[m]"], df.iloc[i-1]["Y[m]"]
+            x2, y2 = df.iloc[i]["X[m]"], df.iloc[i]["Y[m]"]
+            
+            dx, dy = x2 - x1, y2 - y1
+            distance = np.sqrt(dx**2 + dy**2)
+            
+            if distance >= min_distance:
+                # Calculate heading in degrees (0° = East, 90° = North, CCW)
+                heading_rad = np.arctan2(dy, dx)
+                heading_deg = np.degrees(heading_rad)
+                return heading_deg
+        
+        return None
+    
+    def get_compass_heading(self) -> Optional[float]:
+        """Get current compass heading (0° = North) after calibration"""
+        if not self.is_calibrated:
+            return None
+        
+        df = self.get_current_data()
+        current_heading = self.calculate_current_heading(df)
+        
+        if current_heading is not None:
+            # Apply calibration offset and convert to compass heading (0° = North)
+            compass_heading = (current_heading + self.north_calibration_offset + 90) % 360
+            return compass_heading
+        
+        return None
 
     # Removed pause functionality
 
@@ -531,6 +591,42 @@ app.layout = html.Div([
             html.Div([
                 html.H6("Live Data Points:", className="mb-2"),
                 html.Span("0", id="data-count", className="badge badge-info")
+            ]),
+            
+            html.Div([
+                html.H6("Direction Arrows:", className="mb-2 mt-3"),
+                dcc.Checklist(
+                    id="show-arrows",
+                    options=[{"label": "Show movement direction", "value": "arrows"}],
+                    value=["arrows"],
+                    className="mb-2"
+                )
+            ]),
+            
+            html.Div([
+                html.H6("Navigation Compass:", className="mb-2 mt-3"),
+                html.Div([
+                    # Compass display
+                    html.Div(id="compass-display", style={
+                        "width": "100px", 
+                        "height": "100px", 
+                        "border": "2px solid #28a745",
+                        "border-radius": "50%",
+                        "position": "relative",
+                        "margin": "10px auto",
+                        "background": "linear-gradient(135deg, #e8f5e8 0%, #f8f9fa 100%)"
+                    }),
+                    html.Button(
+                        "📍 Calibrate North", 
+                        id="btn-calibrate-north", 
+                        className="btn btn-outline-primary btn-sm",
+                        style={"width": "100%"}
+                    ),
+                    html.Div([
+                        html.Small("Heading: ", className="text-muted"),
+                        html.Small("--°", id="current-heading", className="font-weight-bold text-primary")
+                    ], className="text-center mt-2")
+                ])
             ])
         ], className="col-md-6")
     ], className="row mb-4"),
@@ -578,13 +674,16 @@ def manage_algorithm(start_clicks, stop_clicks, selected_algo):
     else:
         return False, True, "Stopped", {"color": "white", "backgroundColor": "#6c757d"}
 
+
+
 @callback(
     Output("plot-container", "children"),
     Output("data-count", "children"),
     Input("timer", "n_intervals"),
-    State("plot-mode", "value")
+    State("plot-mode", "value"),
+    State("show-arrows", "value")
 )
-def update_plot(timer_clicks, plot_mode):
+def update_plot(timer_clicks, plot_mode, show_arrows):
     df = algo_manager.get_current_data()
 
     if df is None or df.empty:
@@ -595,6 +694,7 @@ def update_plot(timer_clicks, plot_mode):
     # Create plot
     x, y, z = df["X[m]"], df["Y[m]"], df["Z[m]"]
     data_count = len(df)
+    show_direction_arrows = show_arrows and "arrows" in show_arrows
 
     if plot_mode == "3d":
         fig = go.Figure([go.Scatter3d(
@@ -604,6 +704,43 @@ def update_plot(timer_clicks, plot_mode):
             marker=dict(size=2, color="#28a745"),
             name="Position"
         )])
+        
+        # Add 3D direction markers for significant movements
+        if show_direction_arrows and len(df) >= 2:
+            min_distance = 0.5
+            max_arrows = 8
+            
+            # Get significant movements
+            movements = []
+            for i in range(1, len(df)):
+                start_x, start_y, start_z = df.iloc[i-1]["X[m]"], df.iloc[i-1]["Y[m]"], df.iloc[i-1]["Z[m]"]
+                end_x, end_y, end_z = df.iloc[i]["X[m]"], df.iloc[i]["Y[m]"], df.iloc[i]["Z[m]"]
+                distance = np.sqrt((end_x - start_x)**2 + (end_y - start_y)**2 + (end_z - start_z)**2)
+                
+                if distance >= min_distance:
+                    # Arrow at midpoint
+                    mid_x, mid_y, mid_z = (start_x + end_x) / 2, (start_y + end_y) / 2, (start_z + end_z) / 2
+                    movements.append((mid_x, mid_y, mid_z, distance))
+            
+            if movements:
+                # Sort by distance and take largest
+                movements.sort(key=lambda x: x[3], reverse=True)
+                movements = movements[:max_arrows]
+                
+                arrows_x, arrows_y, arrows_z, arrows_text = zip(*[
+                    (mx, my, mz, f"→ {dist:.1f}m") for mx, my, mz, dist in movements
+                ])
+                
+                fig.add_trace(go.Scatter3d(
+                    x=arrows_x, y=arrows_y, z=arrows_z,
+                    mode="markers+text",
+                    marker=dict(size=10, color="#ff6b6b", symbol="arrow"),
+                    text=arrows_text,
+                    textposition="top center",
+                    name="Direction",
+                    showlegend=False
+                ))
+        
         fig.update_layout(
             scene=dict(
                 xaxis_title="X[m]",
@@ -623,10 +760,58 @@ def update_plot(timer_clicks, plot_mode):
             marker=dict(size=4, color="#28a745"),
             name="Position"
         )])
+        
+        # Add 2D arrows using annotations
+        if show_direction_arrows and len(df) >= 2:
+            # Calculate movement vectors for arrows
+            annotations = []
+            min_distance = 0.5  # Minimum movement distance to show arrow
+            max_arrows = 8     # Maximum number of arrows to show
+            
+            # Get recent significant movements
+            movements = []
+            for i in range(1, len(df)):
+                start_x, start_y = df.iloc[i-1]["X[m]"], df.iloc[i-1]["Y[m]"]
+                end_x, end_y = df.iloc[i]["X[m]"], df.iloc[i]["Y[m]"]
+                distance = np.sqrt((end_x - start_x)**2 + (end_y - start_y)**2)
+                
+                if distance >= min_distance:
+                    movements.append((i, start_x, start_y, end_x, end_y, distance))
+            
+            # Sort by distance and take the largest movements
+            movements.sort(key=lambda x: x[5], reverse=True)
+            movements = movements[:max_arrows]
+            
+            # Sort by index to maintain temporal order
+            movements.sort(key=lambda x: x[0])
+            
+            for _, start_x, start_y, end_x, end_y, distance in movements:
+                # Create arrow annotation
+                annotations.append(dict(
+                    x=end_x, y=end_y,        # Arrow head position
+                    ax=start_x, ay=start_y,   # Arrow tail position
+                    xref='x', yref='y',
+                    axref='x', ayref='y',
+                    showarrow=True,
+                    arrowhead=2,
+                    arrowsize=1.2,
+                    arrowwidth=2.5,
+                    arrowcolor="#ff6b6b",
+                    text=f"→ {distance:.1f}m",
+                    textangle=0,
+                    font=dict(color="#ff6b6b", size=9),
+                    bgcolor="rgba(255, 255, 255, 0.9)",
+                    bordercolor="#ff6b6b",
+                    borderwidth=1,
+                    borderpad=2
+                ))
+            
+            fig.update_layout(annotations=annotations)
+        
         fig.update_layout(
             xaxis_title="X[m]",
             yaxis_title="Y[m]",
-            title="Live IMU Position Tracking (2D)",
+            title="Live IMU Position Tracking (2D)" + (" with Direction Arrows" if show_direction_arrows else ""),
             xaxis=dict(scaleanchor="y", scaleratio=1),
             showlegend=False,
             height=600
@@ -644,6 +829,88 @@ def update_plot(timer_clicks, plot_mode):
         html.P(f"Algorithm: {algo_manager.current_algorithm.name if algo_manager.current_algorithm else 'None'}",
                style={"textAlign": "center", "color": "#6c757d", "fontSize": "12px"})
     ]), str(data_count)
+
+@callback(
+    Output("btn-calibrate-north", "children"),
+    Output("btn-calibrate-north", "className"),
+    Input("btn-calibrate-north", "n_clicks"),
+    prevent_initial_call=True
+)
+def handle_calibrate_north(n_clicks):
+    if n_clicks and algo_manager.calibrate_north():
+        return "✅ North Calibrated", "btn btn-success btn-sm"
+    else:
+        return "❌ Calibration Failed", "btn btn-warning btn-sm"
+
+@callback(
+    Output("compass-display", "children"),
+    Output("current-heading", "children"),
+    Input("timer", "n_intervals")
+)
+def update_compass(timer_clicks):
+    compass_heading = algo_manager.get_compass_heading()
+    
+    if compass_heading is None:
+        # No calibration or no movement data
+        compass_content = html.Div([
+            html.Div("N", style={
+                "position": "absolute", "top": "5px", "left": "50%", 
+                "transform": "translateX(-50%)", "font-weight": "bold", "color": "#666"
+            }),
+            html.Div("S", style={
+                "position": "absolute", "bottom": "5px", "left": "50%", 
+                "transform": "translateX(-50%)", "font-weight": "bold", "color": "#666"
+            }),
+            html.Div("E", style={
+                "position": "absolute", "top": "50%", "right": "5px", 
+                "transform": "translateY(-50%)", "font-weight": "bold", "color": "#666"
+            }),
+            html.Div("W", style={
+                "position": "absolute", "top": "50%", "left": "5px", 
+                "transform": "translateY(-50%)", "font-weight": "bold", "color": "#666"
+            }),
+            html.Div("🧭", style={
+                "position": "absolute", "top": "50%", "left": "50%", 
+                "transform": "translate(-50%, -50%)", "font-size": "20px", "opacity": "0.5"
+            })
+        ], style={"position": "relative", "width": "100%", "height": "100%"})
+        
+        heading_text = "Not calibrated" if not algo_manager.is_calibrated else "No movement"
+        
+    else:
+        # Calculate needle rotation (compass heading is 0° = North)
+        needle_rotation = compass_heading
+        
+        compass_content = html.Div([
+            # Cardinal directions
+            html.Div("N", style={
+                "position": "absolute", "top": "5px", "left": "50%", 
+                "transform": "translateX(-50%)", "font-weight": "bold", "color": "#28a745"
+            }),
+            html.Div("S", style={
+                "position": "absolute", "bottom": "5px", "left": "50%", 
+                "transform": "translateX(-50%)", "font-weight": "bold", "color": "#666"
+            }),
+            html.Div("E", style={
+                "position": "absolute", "top": "50%", "right": "5px", 
+                "transform": "translateY(-50%)", "font-weight": "bold", "color": "#666"
+            }),
+            html.Div("W", style={
+                "position": "absolute", "top": "50%", "left": "5px", 
+                "transform": "translateY(-50%)", "font-weight": "bold", "color": "#666"
+            }),
+            # Compass needle pointing to current heading
+            html.Div("📍", style={
+                "position": "absolute", "top": "50%", "left": "50%", 
+                "transform": f"translate(-50%, -50%) rotate({needle_rotation}deg)",
+                "transform-origin": "center", "font-size": "16px", "color": "#dc3545",
+                "transition": "transform 0.5s ease"
+            })
+        ], style={"position": "relative", "width": "100%", "height": "100%"})
+        
+        heading_text = f"{compass_heading:.0f}°"
+    
+    return compass_content, heading_text
 
 # -------------------------------------------------------------
 # Cleanup on exit
