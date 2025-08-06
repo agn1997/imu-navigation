@@ -89,33 +89,21 @@ def update_compass(timer_clicks):
     has_angle = algo_manager.has_angle_data()
     sensor_heading = algo_manager.get_sensor_heading()
     compass_heading = algo_manager.get_compass_heading()
+    arrow_heading = algo_manager.current_arrow_heading
     
-    # Determine display mode based on data and calibration state
-    if has_angle and algo_manager.is_calibrated:
-        # DUAL COMPASS MODE: Show sensor heading + calibrated heading
-        compass_content = create_dual_compass(sensor_heading, compass_heading)
-        
-        if sensor_heading is not None and compass_heading is not None:
-            heading_text = f"S:{sensor_heading:.0f}° | C:{compass_heading:.0f}°"
-        elif sensor_heading is not None:
-            heading_text = f"Sensor: {sensor_heading:.0f}°"
-        else:
-            heading_text = "No data"
-            
+    # Simple compass: only show angle from calibrated north
+    if compass_heading is not None:
+        # Calibrated - show angle from your calibrated north
+        compass_content = create_single_compass("North", compass_heading, COLORS['primary'])
+        heading_text = f"{compass_heading:.0f}° from North"
+    elif arrow_heading is not None:
+        # Not calibrated yet - show current arrow direction
+        compass_content = create_single_compass("Arrow", arrow_heading, COLORS['warning'])
+        heading_text = f"Arrow: {arrow_heading:.0f}° (Press Calibrate)"
     else:
-        # SINGLE COMPASS MODE: Show calculated or calibrated heading
-        if has_angle and sensor_heading is not None:
-            # Use sensor data
-            compass_content = create_single_compass("Sensor Heading", sensor_heading, COLORS['secondary'])
-            heading_text = f"{sensor_heading:.0f}°"
-        elif compass_heading is not None:
-            # Use calibrated movement-based heading
-            compass_content = create_single_compass("Movement Heading", compass_heading, COLORS['primary'])
-            heading_text = f"{compass_heading:.0f}°"
-        else:
-            # No heading available
-            compass_content = create_single_compass("No Heading", None, COLORS['muted'])
-            heading_text = "Not calibrated" if not algo_manager.is_calibrated else "No movement"
+        # No movement detected
+        compass_content = create_single_compass("No Direction", None, COLORS['muted'])
+        heading_text = "No movement detected"
     
     return compass_content, heading_text
 
@@ -132,6 +120,9 @@ def update_plot(timer_clicks, plot_mode, show_arrows):
 
     if df is None or df.empty:
         return html.Div([html.H5("No data available", style={"textAlign": "center", "color": COLORS['muted']})]), "0"
+
+    # Update current arrow heading for compass synchronization
+    algo_manager.update_current_arrow_heading()
 
     # Create plot using imported layout components
     x, y, z = df["X[m]"], df["Y[m]"], df["Z[m]"]
@@ -167,46 +158,83 @@ def update_plot(timer_clicks, plot_mode, show_arrows):
             name="Position"
         )])
         
-        # Add 2D arrows if enabled
-        if show_direction_arrows and len(df) >= 2:
-            annotations = []
-            min_distance = 0.5
-            max_arrows = 8
+        # Add single direction arrow at current position (like Waze)
+        if show_direction_arrows and len(df) >= 2:  # Reduce minimum points needed
+            # Find current direction from recent movement
+            min_segment_distance = 0.05  # Much smaller minimum distance for testing
+            current_heading = None
             
-            movements = []
-            for i in range(1, len(df)):
-                start_x, start_y = df.iloc[i-1]["X[m]"], df.iloc[i-1]["Y[m]"]
-                end_x, end_y = df.iloc[i]["X[m]"], df.iloc[i]["Y[m]"]
-                distance = np.sqrt((end_x - start_x)**2 + (end_y - start_y)**2)
+            # Look backwards from the end to find ANY movement segment
+            for lookback in range(2, min(len(df), 15)):  # Check more points
+                start_idx = len(df) - lookback
+                end_idx = len(df) - 1
                 
-                if distance >= min_distance:
-                    movements.append((i, start_x, start_y, end_x, end_y, distance))
+                start_x, start_y = df.iloc[start_idx]["X[m]"], df.iloc[start_idx]["Y[m]"]
+                end_x, end_y = df.iloc[end_idx]["X[m]"], df.iloc[end_idx]["Y[m]"]
+                
+                dx, dy = end_x - start_x, end_y - start_y
+                distance = np.sqrt(dx**2 + dy**2)
+                
+                if distance >= min_segment_distance:
+                    # Calculate heading (0° = East, 90° = North, CCW)
+                    heading_rad = np.arctan2(dy, dx)
+                    current_heading = np.degrees(heading_rad)
+                    break
             
-            movements.sort(key=lambda x: x[5], reverse=True)
-            movements = movements[:max_arrows]
-            movements.sort(key=lambda x: x[0])
+            # Current position (always show this)
+            current_x, current_y = df.iloc[-1]["X[m]"], df.iloc[-1]["Y[m]"]
             
-            for _, start_x, start_y, end_x, end_y, distance in movements:
-                annotations.append(dict(
-                    x=end_x, y=end_y,
-                    ax=start_x, ay=start_y,
+            if current_heading is not None:
+                # Calculate arrow endpoint (small arrow pointing in direction of movement)
+                arrow_length = max(0.3, min(1.0, distance * 0.5))  # Dynamic arrow size
+                arrow_end_x = current_x + arrow_length * np.cos(np.radians(current_heading))
+                arrow_end_y = current_y + arrow_length * np.sin(np.radians(current_heading))
+                
+                # Add the navigation arrow
+                fig.add_annotation(
+                    x=arrow_end_x, y=arrow_end_y,
+                    ax=current_x, ay=current_y,
                     xref='x', yref='y',
                     axref='x', ayref='y',
                     showarrow=True,
                     arrowhead=2,
-                    arrowsize=1.2,
-                    arrowwidth=2.5,
-                    arrowcolor="#ff6b6b",
-                    text=f"→ {distance:.1f}m",
-                    textangle=0,
-                    font=dict(color="#ff6b6b", size=9),
-                    bgcolor="rgba(255, 255, 255, 0.9)",
-                    bordercolor="#ff6b6b",
-                    borderwidth=1,
-                    borderpad=2
-                ))
+                    arrowsize=2.5,
+                    arrowwidth=5,
+                    arrowcolor="#FF4444",
+                    text="",  # No text for clean look
+                )
+            else:
+                # Show arrow pointing north if no movement detected
+                arrow_length = 0.5
+                arrow_end_x = current_x
+                arrow_end_y = current_y + arrow_length
+                
+                fig.add_annotation(
+                    x=arrow_end_x, y=arrow_end_y,
+                    ax=current_x, ay=current_y,
+                    xref='x', yref='y',
+                    axref='x', ayref='y',
+                    showarrow=True,
+                    arrowhead=2,
+                    arrowsize=2.5,
+                    arrowwidth=5,
+                    arrowcolor="#FFAA00",  # Orange for "no direction"
+                    text="",
+                )
             
-            fig.update_layout(annotations=annotations)
+            # Always add current position marker
+            fig.add_trace(go.Scatter(
+                x=[current_x], y=[current_y],
+                mode="markers",
+                marker=dict(
+                    size=14,
+                    color="#FF4444" if current_heading is not None else "#FFAA00",
+                    symbol="circle",
+                    line=dict(width=3, color="white")
+                ),
+                name="Current Position",
+                showlegend=False
+            ))
         
         fig.update_layout(
             xaxis_title="X[m]",
@@ -227,8 +255,11 @@ def update_plot(timer_clicks, plot_mode, show_arrows):
                 "doubleClick": "autosize"
             }
         ),
-        html.P(f"Algorithm: {algo_manager.current_algorithm.name if algo_manager.current_algorithm else 'None'}",
-               style={"textAlign": "center", "color": COLORS['muted'], "fontSize": "12px"})
+        html.P([
+            f"Algorithm: {algo_manager.current_algorithm.name if algo_manager.current_algorithm else 'None'} | ",
+            f"Points: {data_count} | ",
+            f"Arrow: {algo_manager.current_arrow_heading:.1f}°" if algo_manager.current_arrow_heading else "Arrow: None"
+        ], style={"textAlign": "center", "color": COLORS['muted'], "fontSize": "12px"})
     ])
     
     return plot_container, str(data_count)

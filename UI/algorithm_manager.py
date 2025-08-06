@@ -408,6 +408,7 @@ class AlgorithmManager:
         # Compass calibration
         self.north_calibration_offset = 0.0  # Degrees offset from movement direction to true north
         self.is_calibrated = False
+        self.current_arrow_heading = None  # Current arrow direction for compass sync
 
     def get_available_algorithms(self):
         """Get list of available algorithms"""
@@ -473,58 +474,92 @@ class AlgorithmManager:
         return self.current_algorithm is not None and self.current_algorithm.running
 
     def calibrate_north(self):
-        """Calibrate north direction based on current movement heading"""
+        """Calibrate north direction based on current arrow heading"""
         if not self.current_algorithm:
             return False
         
-        df = self.get_current_data()
-        if df is None or len(df) < 2:
-            return False
-        
-        # Calculate current movement direction
-        current_heading = self.calculate_current_heading(df)
-        if current_heading is not None:
+        # First try to use current arrow heading
+        if self.current_arrow_heading is not None:
             # Set this direction as north (0 degrees)
-            self.north_calibration_offset = -current_heading
+            self.north_calibration_offset = -self.current_arrow_heading
             self.is_calibrated = True
+            print(f"[Compass] Calibrated north to arrow direction: {self.current_arrow_heading:.1f}°")
             return True
-        return False
+        
+        # If no current heading, try to get any recent movement
+        df = self.get_current_data()
+        if df is not None and len(df) >= 2:
+            # Try with even smaller distance threshold for calibration
+            for lookback in range(2, min(len(df), 20)):
+                start_idx = len(df) - lookback
+                end_idx = len(df) - 1
+                
+                start_x, start_y = df.iloc[start_idx]["X[m]"], df.iloc[start_idx]["Y[m]"]
+                end_x, end_y = df.iloc[end_idx]["X[m]"], df.iloc[end_idx]["Y[m]"]
+                
+                dx, dy = end_x - start_x, end_y - start_y
+                distance = np.sqrt(dx**2 + dy**2)
+                
+                if distance >= 0.01:  # Very small threshold for calibration
+                    heading_rad = np.arctan2(dy, dx)
+                    heading_deg = np.degrees(heading_rad)
+                    
+                    self.north_calibration_offset = -heading_deg
+                    self.is_calibrated = True
+                    self.current_arrow_heading = heading_deg  # Set it for consistency
+                    print(f"[Compass] Calibrated north to recent movement: {heading_deg:.1f}°")
+                    return True
+        
+        # Last resort: calibrate to north (0°) if no movement at all
+        self.north_calibration_offset = 0.0
+        self.is_calibrated = True
+        self.current_arrow_heading = 90.0  # Point north
+        print("[Compass] Calibrated to north (no movement detected)")
+        return True
     
     def calculate_current_heading(self, df) -> Optional[float]:
         """Calculate current heading from recent movement (returns degrees from east, CCW)"""
         if df is None or len(df) < 2:
             return None
         
-        # Use recent significant movement for heading calculation
-        min_distance = 0.3  # Minimum movement for reliable heading
+        # Use the same logic as the arrow to get current direction  
+        min_segment_distance = 0.05  # Much smaller minimum distance
         
-        # Look for the most recent significant movement
-        for i in range(len(df) - 1, 0, -1):
-            x1, y1 = df.iloc[i-1]["X[m]"], df.iloc[i-1]["Y[m]"]
-            x2, y2 = df.iloc[i]["X[m]"], df.iloc[i]["Y[m]"]
+        # Look backwards from the end to find ANY movement segment
+        for lookback in range(2, min(len(df), 15)):  # Check more points
+            start_idx = len(df) - lookback
+            end_idx = len(df) - 1
             
-            dx, dy = x2 - x1, y2 - y1
+            start_x, start_y = df.iloc[start_idx]["X[m]"], df.iloc[start_idx]["Y[m]"]
+            end_x, end_y = df.iloc[end_idx]["X[m]"], df.iloc[end_idx]["Y[m]"]
+            
+            dx, dy = end_x - start_x, end_y - start_y
             distance = np.sqrt(dx**2 + dy**2)
             
-            if distance >= min_distance:
-                # Calculate heading in degrees (0° = East, 90° = North, CCW)
+            if distance >= min_segment_distance:
+                # Calculate heading (0° = East, 90° = North, CCW)
                 heading_rad = np.arctan2(dy, dx)
                 heading_deg = np.degrees(heading_rad)
                 return heading_deg
         
         return None
     
+    def update_current_arrow_heading(self):
+        """Update the current arrow heading based on latest data"""
+        df = self.get_current_data()
+        self.current_arrow_heading = self.calculate_current_heading(df)
+    
     def get_compass_heading(self) -> Optional[float]:
         """Get current compass heading (0° = North) after calibration"""
         if not self.is_calibrated:
             return None
         
-        df = self.get_current_data()
-        current_heading = self.calculate_current_heading(df)
-        
-        if current_heading is not None:
-            # Apply calibration offset and convert to compass heading (0° = North)
-            compass_heading = (current_heading + self.north_calibration_offset + 90) % 360
+        # Use the current arrow heading (same as what's displayed)
+        if self.current_arrow_heading is not None:
+            # Apply calibration offset to make calibrated direction = 0°
+            # When we calibrated, we stored north_calibration_offset = -current_arrow_heading
+            # So compass_heading = current_arrow_heading + (-current_arrow_heading) = 0° when pointing at calibrated direction
+            compass_heading = (self.current_arrow_heading + self.north_calibration_offset) % 360
             return compass_heading
         
         return None
