@@ -338,5 +338,5 @@ signal.signal(signal.SIGTERM, signal_handler)
 if __name__ == "__main__":
     print("[UI] Starting properly separated Air Navigator...")
     print(f"[UI] Available algorithms: {algo_manager.get_available_algorithms()}")
-    start_default_algorithm("real_time")
+    start_default_algorithm("real_time_v2")
     app.run(debug=False, host='127.0.0.1', port=8055)
