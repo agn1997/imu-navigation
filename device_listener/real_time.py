@@ -6,7 +6,8 @@ import imufusion
 from datetime import datetime
 import signal, sys, threading
 import os
-
+import copy
+from scipy.interpolate import interp1d
 # Active x-IMU3 connection object – can switch from USB to Bluetooth at runtime
 current_connection = None
 
