@@ -219,25 +219,7 @@ app.layout = html.Div([
                 ])
             ])
         ], className="col-md-6"),
-        
-        html.Div([
-            html.H4("🎨 View Options", className="mb-3"),
-            
-            dcc.RadioItems(
-                id="plot-mode",
-                options=[
-                    {"label": "2D View", "value": "2d"},
-                    {"label": "3D View", "value": "3d"}
-                ],
-                value="2d",
-                className="mb-3"
-            ),
-            
-            html.Div([
-                html.H6("📊 Data Points:", className="mb-2"),
-                html.Span("0", id="data-count", className="badge badge-info")
-            ])
-        ], className="col-md-6")
+
     ], className="row mb-4"),
     
     # Plot area

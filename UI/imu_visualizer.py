@@ -16,12 +16,15 @@ from layout_components import (
     COLORS
 )
 from algorithm_manager import AlgorithmManager
+from datetime import datetime
+
 
 # Algorithm management now imported from separate file
 
 # Dash App Setup
+APP_START_TIME = datetime.now()
 algo_manager = AlgorithmManager()
-app = dash.Dash(__name__, external_stylesheets=["https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css"])
+app = dash.Dash(__name__, external_stylesheets=["https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css"], suppress_callback_exceptions=True)
 app.title = "Air Navigator Control"
 
 # Create algorithm options using the imported layout
@@ -32,6 +35,7 @@ for algo_name in algo_manager.get_available_algorithms():
 
 # Use the separated layout
 app.layout = create_main_layout(algo_options)
+
 
 # Real working callbacks using separated algorithm manager
 @callback(
@@ -62,9 +66,13 @@ def manage_algorithm(start_clicks, stop_clicks, selected_algo):
 
     # Default state
     if algo_manager.is_running():
+        print("running")
+
         return True, False, "Running", {"color": "white", "backgroundColor": COLORS['success']}
     else:
+        print("stopped")
         return False, True, "Stopped", {"color": "white", "backgroundColor": COLORS['muted']}
+
 
 
 @callback(
@@ -110,16 +118,24 @@ def update_compass(timer_clicks):
 
 @callback(
     Output("plot-container", "children"),
-    Output("data-count", "children"),
+    Output("Distance-data", "children"),
+    Output("Duration-data", "children"),
+    Output("ximu-status-led", "children"),
+    Output("data-count", "data"),
     Input("timer", "n_intervals"),
-    State("plot-mode", "value"),
-    State("show-arrows", "value")
+    State("plot-mode", "data"),
+    State("show-arrows", "data")
 )
 def update_plot(timer_clicks, plot_mode, show_arrows):
     df = algo_manager.get_current_data()
 
     if df is None or df.empty:
         return html.Div([html.H5("No data available", style={"textAlign": "center", "color": COLORS['muted']})]), "0"
+
+    elapsed = datetime.now() - APP_START_TIME
+    duration_str = str(elapsed).split('.')[0]
+
+    status_text = "Running" if algo_manager.is_running() else "Stopped"
 
     # Update current arrow heading for compass synchronization
     algo_manager.update_current_arrow_heading()
@@ -130,24 +146,37 @@ def update_plot(timer_clicks, plot_mode, show_arrows):
     show_direction_arrows = show_arrows and "arrows" in show_arrows
 
     if plot_mode == "3d":
-        fig = go.Figure([go.Scatter3d(
-            x=x, y=y, z=z,
-            mode="lines+markers",
-            line=dict(color=COLORS['primary'], width=3),
-            marker=dict(size=2, color=COLORS['primary']),
-            name="Position"
-        )])
-        
         fig.update_layout(
-            scene=dict(
-                xaxis_title="X[m]",
-                yaxis_title="Y[m]",
-                zaxis_title="Z[m]",
-                aspectmode='cube'
-            ),
             title="Live IMU Position Tracking (3D)",
+            scene=dict(
+                aspectmode='cube',
+                xaxis=dict(
+                    title="X[m]",
+                    color="white",
+                    gridcolor="white",
+                    zerolinecolor="white",
+                    showbackground=False
+                ),
+                yaxis=dict(
+                    title="Y[m]",
+                    color="white",
+                    gridcolor="white",
+                    zerolinecolor="white",
+                    showbackground=False
+                ),
+                zaxis=dict(
+                    title="Z[m]",
+                    color="white",
+                    gridcolor="white",
+                    zerolinecolor="white",
+                    showbackground=False
+                )
+            ),
             showlegend=False,
-            height=600
+            height=900,
+            margin=dict(t=30, b=20, l=30, r=20),
+            paper_bgcolor='rgba(0,0,0,0)',
+            plot_bgcolor='rgba(0,0,0,0)'
         )
     else:
         fig = go.Figure([go.Scatter(
@@ -235,14 +264,28 @@ def update_plot(timer_clicks, plot_mode, show_arrows):
                 name="Current Position",
                 showlegend=False
             ))
-        
+
         fig.update_layout(
-            xaxis_title="X[m]",
-            yaxis_title="Y[m]",
             title="Live IMU Position Tracking (2D)" + (" with Direction Arrows" if show_direction_arrows else ""),
-            xaxis=dict(scaleanchor="y", scaleratio=1),
+            xaxis=dict(
+                title="X[m]",
+                color="white",  # Axis title + tick labels
+                gridcolor="white",  # Grid lines
+                zerolinecolor="white",  # Zero line
+                scaleanchor="y",
+                scaleratio=1
+            ),
+            yaxis=dict(
+                title="Y[m]",
+                color="white",
+                gridcolor="white",
+                zerolinecolor="white"
+            ),
             showlegend=False,
-            height=600
+            height=900,
+            margin=dict(t=30, b=20, l=30, r=20),
+            paper_bgcolor='rgba(0,0,0,0)',
+            plot_bgcolor='rgba(0,0,0,0)'
         )
 
     # Create plot container using imported layout
@@ -261,8 +304,20 @@ def update_plot(timer_clicks, plot_mode, show_arrows):
             f"Arrow: {algo_manager.current_arrow_heading:.1f}°" if algo_manager.current_arrow_heading else "Arrow: None"
         ], style={"textAlign": "center", "color": COLORS['muted'], "fontSize": "12px"})
     ])
-    
-    return plot_container, str(data_count)
+
+    distance_int = int(distance)
+    return plot_container, str(distance_int), duration_str, status_text, str(data_count),
+
+
+def start_default_algorithm(selected_algo: str):
+    if not selected_algo:
+        return False, True, "No algorithm selected", {"color": "white", "backgroundColor": COLORS['warning']}
+
+    if algo_manager.start_algorithm(selected_algo):
+        return True, False, "Running", {"color": "white", "backgroundColor": COLORS['success']}
+    else:
+        return False, True, "Failed to start", {"color": "white", "backgroundColor": COLORS['danger']}
+
 
 # Cleanup and signal handling
 def cleanup():
@@ -284,4 +339,5 @@ signal.signal(signal.SIGTERM, signal_handler)
 if __name__ == "__main__":
     print("[UI] Starting properly separated Air Navigator...")
     print(f"[UI] Available algorithms: {algo_manager.get_available_algorithms()}")
+    start_default_algorithm("real_time_v2")
     app.run(debug=False, host='127.0.0.1', port=8055)

@@ -30,30 +30,20 @@ def build_executable():
     
     # Platform-specific separator
     data_separator = ";" if os.name == "nt" else ":"
-    
+
     cmd = [
         sys.executable, "-m", "PyInstaller",
         "--onefile",
-        "--console", 
+        "--console",
         "--name", "IMU_Visualizer",
-        "--hidden-import", "dash",
-        "--hidden-import", "plotly",
-        "--hidden-import", "pandas",
-        "--hidden-import", "numpy",
-        "--hidden-import", "ximu3",
-        "--hidden-import", "imufusion",
-        "--hidden-import", "matplotlib",
-        "--hidden-import", "webbrowser",
-        "--hidden-import", "asyncio",
-        "--hidden-import", "asyncio.windows_events",
-        "--hidden-import", "asyncio.windows_utils",
-        "--hidden-import", "asyncio.selector_events",
-        "--hidden-import", "asyncio.proactor_events",
+        "--paths", "UI",  # Add UI folder to module search path
+        "--hidden-import", "layout_components",
+        "--hidden-import", "algorithm_manager",
         "--distpath", "dist",
         "--clean",
         "UI/imu_visualizer.py"
     ]
-    
+
     result = subprocess.run(cmd)
     
     if result.returncode == 0:
