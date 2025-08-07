@@ -34,7 +34,7 @@ def create_main_layout(algo_options: List[Dict[str, Any]]):
                     "borderBottom": "2px solid #888",
                     "color": "white"
                 }),
-                html.Div(id="Distance-data", style={"color": "white"})
+                html.Div("no data", id="Distance-data", style={"color": "white"})
             ], style={
                 "backgroundColor": "#444",
                 "padding": "20px",
@@ -51,7 +51,7 @@ def create_main_layout(algo_options: List[Dict[str, Any]]):
                     "borderBottom": "2px solid #888",
                     "color": "white"
                 }),
-                html.Div("Data goes here", id="Duration-data", style={"color": "white"})
+                html.Div("no data", id="Duration-data", style={"color": "white"})
             ], style={
                 "backgroundColor": "#444",
                 "padding": "20px",
