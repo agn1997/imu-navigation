@@ -304,8 +304,8 @@ def update_plot(timer_clicks, plot_mode, show_arrows):
             f"Arrow: {algo_manager.current_arrow_heading:.1f}°" if algo_manager.current_arrow_heading else "Arrow: None"
         ], style={"textAlign": "center", "color": COLORS['muted'], "fontSize": "12px"})
     ])
-    
-    return plot_container, str(distance), duration_str, status_text, str(data_count),
+    distance_int = int(distance)
+    return plot_container, str(distance_int), duration_str, status_text, str(data_count),
 
 
 def start_default_algorithm(selected_algo: str):
