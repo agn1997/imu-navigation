@@ -21,8 +21,8 @@ def create_main_layout(algo_options: List[Dict[str, Any]]):
 
         html.Div(id="plot-container", style={
             "flex": "1",
-            "height": "80vh",  # ✅ יתפוס תמיד 80% מגובה המסך
-            "padding": "20px",
+            "height": "80vh",
+            "padding": "2vh",
             "boxSizing": "border-box",
             "overflow": "hidden"
         }),
@@ -30,73 +30,70 @@ def create_main_layout(algo_options: List[Dict[str, Any]]):
         html.Div([
             html.Div([
                 html.H4("Distance", style={
-                    "marginBottom": "10px",
-                    "borderBottom": "2px solid #888",
+                    "marginBottom": "1vh",
+                    "borderBottom": "0.2vh solid #888",
                     "color": "white"
                 }),
-                html.Div("no data", id="Distance-data", style={"color": "white"})
+                html.Div(id="Distance-data", style={"color": "white"})
             ], style={
                 "backgroundColor": "#444",
-                "padding": "20px",
-                "marginBottom": "20px",
-                "borderRadius": "10px",
+                "padding": "2vh",
+                "marginBottom": "2vh",
+                "borderRadius": "1vh",
                 "height": "20vh",
                 "minHeight": "20vh",
                 "flex": "1"
-                }),
+            }),
 
             html.Div([
                 html.H4("Duration", style={
-                    "marginBottom": "10px",
-                    "borderBottom": "2px solid #888",
+                    "marginBottom": "1vh",
+                    "borderBottom": "0.2vh solid #888",
                     "color": "white"
                 }),
                 html.Div("no data", id="Duration-data", style={"color": "white"})
             ], style={
                 "backgroundColor": "#444",
-                "padding": "20px",
-                "marginBottom": "20px",
-                "borderRadius": "10px",
+                "padding": "2vh",
+                "marginBottom": "2vh",
+                "borderRadius": "1vh",
                 "height": "20vh",
                 "minHeight": "20vh",
                 "flex": "1"
-                }),
-
+            }),
 
             html.Div([
                 html.H4("XIMU Status", style={
-                    "marginBottom": "10px",
-                    "borderBottom": "2px solid #888",
+                    "marginBottom": "1vh",
+                    "borderBottom": "0.2vh solid #888",
                     "color": "white"
                 }),
                 html.Div(html.Span("Stopped", id="ximu-status-led", className="badge",
                                    style={"color": "white", "backgroundColor": 'transparent'}))
             ], style={
                 "backgroundColor": "#444",
-                "padding": "20px",
-                "marginBottom": "20px",
-                "borderRadius": "10px",
+                "padding": "2vh",
+                "marginBottom": "2vh",
+                "borderRadius": "1vh",
                 "height": "20vh",
-
                 "minHeight": "20vh",
                 "flex": "1"
-                }),
+            }),
 
         ], style={
-            "width": "300px",
-            "maxWidth": "20%",
-            "padding": "20px",
+            "width": "20vw",
+            "maxWidth": "25vw",
+            "padding": "2vh",
             "marginTop": "5vh",
             "display": "flex",
             "flexDirection": "column",
-            "gap": "20px",
-            "height": "100vh",
-
+            "gap": "2vh",
+            "height": "95vh",
         })
     ], style={
         "display": "flex",
         "flexDirection": "row",
-        "height": "100vh",
+        "height": "100%",
         "backgroundColor": "#1e1e1e"
     })
 
@@ -159,33 +156,30 @@ def create_main_layout(algo_options: List[Dict[str, Any]]):
         # dcc.Interval(id="timer", interval=1000, n_intervals=0)
     # ], className="container-fluid")
 
-
-def create_compass_widget(title, heading, color="#28a745", size="100px"):
-    """Create a single compass widget"""
+def create_compass_widget(title, heading, color="#28a745", size="12vh"):
     if heading is None:
-        # No data compass
         return html.Div([
-            html.H6(title, className="text-center mb-2", style={"fontSize": "12px"}),
+            html.H6(title, className="text-center mb-2", style={"fontSize": "1.2vh"}),
             html.Div([
                 html.Div("N", style={
-                    "position": "absolute", "top": "5px", "left": "50%", 
+                    "position": "absolute", "top": "5%", "left": "50%",
                     "transform": "translateX(-50%)", "font-weight": "bold", "color": "#666"
                 }),
                 html.Div("S", style={
-                    "position": "absolute", "bottom": "5px", "left": "50%", 
+                    "position": "absolute", "bottom": "5%", "left": "50%",
                     "transform": "translateX(-50%)", "font-weight": "bold", "color": "#666"
                 }),
                 html.Div("E", style={
-                    "position": "absolute", "top": "50%", "right": "5px", 
+                    "position": "absolute", "top": "50%", "right": "5%",
                     "transform": "translateY(-50%)", "font-weight": "bold", "color": "#666"
                 }),
                 html.Div("W", style={
-                    "position": "absolute", "top": "50%", "left": "5px", 
+                    "position": "absolute", "top": "50%", "left": "5%",
                     "transform": "translateY(-50%)", "font-weight": "bold", "color": "#666"
                 }),
                 html.Div("🧭", style={
-                    "position": "absolute", "top": "50%", "left": "50%", 
-                    "transform": "translate(-50%, -50%)", "font-size": "20px", "opacity": "0.5"
+                    "position": "absolute", "top": "50%", "left": "50%",
+                    "transform": "translate(-50%, -50%)", "font-size": "2vh", "opacity": "0.5"
                 })
             ], style={
                 "position": "relative", "width": size, "height": size,
@@ -193,33 +187,32 @@ def create_compass_widget(title, heading, color="#28a745", size="100px"):
                 "background": "linear-gradient(135deg, #e8f5e8 0%, #f8f9fa 100%)",
                 "margin": "0 auto"
             }),
-            html.Div("--°", className="text-center mt-1", style={"fontSize": "10px", "color": "#666"})
+            html.Div("--°", className="text-center mt-1", style={"fontSize": "1vh", "color": "#666"})
         ])
     else:
-        # Active compass with needle
         return html.Div([
-            html.H6(title, className="text-center mb-2", style={"fontSize": "12px"}),
+            html.H6(title, className="text-center mb-2", style={"fontSize": "1.2vh"}),
             html.Div([
                 html.Div("N", style={
-                    "position": "absolute", "top": "5px", "left": "50%", 
+                    "position": "absolute", "top": "5%", "left": "50%",
                     "transform": "translateX(-50%)", "font-weight": "bold", "color": color
                 }),
                 html.Div("S", style={
-                    "position": "absolute", "bottom": "5px", "left": "50%", 
+                    "position": "absolute", "bottom": "5%", "left": "50%",
                     "transform": "translateX(-50%)", "font-weight": "bold", "color": "#666"
                 }),
                 html.Div("E", style={
-                    "position": "absolute", "top": "50%", "right": "5px", 
+                    "position": "absolute", "top": "50%", "right": "5%",
                     "transform": "translateY(-50%)", "font-weight": "bold", "color": "#666"
                 }),
                 html.Div("W", style={
-                    "position": "absolute", "top": "50%", "left": "5px", 
+                    "position": "absolute", "top": "50%", "left": "5%",
                     "transform": "translateY(-50%)", "font-weight": "bold", "color": "#666"
                 }),
                 html.Div("📍", style={
-                    "position": "absolute", "top": "50%", "left": "50%", 
+                    "position": "absolute", "top": "50%", "left": "50%",
                     "transform": f"translate(-50%, -50%) rotate({heading}deg)",
-                    "transform-origin": "center", "font-size": "16px", "color": "#dc3545",
+                    "transform-origin": "center", "font-size": "2vh", "color": "#dc3545",
                     "transition": "transform 0.5s ease"
                 })
             ], style={
@@ -228,22 +221,20 @@ def create_compass_widget(title, heading, color="#28a745", size="100px"):
                 "background": "linear-gradient(135deg, #e8f5e8 0%, #f8f9fa 100%)",
                 "margin": "0 auto"
             }),
-            html.Div(f"{heading:.0f}°", className="text-center mt-1", style={"fontSize": "10px", "fontWeight": "bold", "color": color})
+            html.Div(f"{heading:.0f}°", className="text-center mt-1", style={"fontSize": "1vh", "fontWeight": "bold", "color": color})
         ])
 
-
 def create_dual_compass(sensor_heading, calibrated_heading):
-    """Create side-by-side dual compass display"""
     return html.Div([
         html.Div([
-            create_compass_widget("Sensor", sensor_heading, COLORS['secondary'], "85px")
+            create_compass_widget("Sensor", sensor_heading, COLORS['secondary'], "10vh")
         ], className="col-6"),
         html.Div([
-            create_compass_widget("Calibrated", calibrated_heading, COLORS['primary'], "85px")
+            create_compass_widget("Calibrated", calibrated_heading, COLORS['primary'], "10vh")
         ], className="col-6")
     ], className="row")
 
-
 def create_single_compass(title, heading, color=COLORS['primary']):
-    """Create single compass display"""
-    return create_compass_widget(title, heading, color, "100px")
+    return create_compass_widget(title, heading, color, "12vh")
+
+
