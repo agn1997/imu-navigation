@@ -46,7 +46,11 @@ def get_historical_files():
     
     # Helper function to parse algorithm name
     def parse_algorithm(filename):
-        if "real_time_new_alg" in filename.lower() or "realtimenewalg" in filename.lower():
+        if "real_time_v3" in filename.lower() or "realtimev3" in filename.lower():
+            return "RealTimeV3"
+        elif "real_time_v2" in filename.lower() or "realtimev2" in filename.lower():
+            return "RealTimeV2"
+        elif "real_time_new_alg" in filename.lower() or "realtimenewalg" in filename.lower():
             return "RealTimeNewAlg"
         elif "real_time" in filename.lower() or "realtime" in filename.lower():
             return "RealTime"

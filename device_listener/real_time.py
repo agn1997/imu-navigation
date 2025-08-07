@@ -6,7 +6,8 @@ import imufusion
 from datetime import datetime
 import signal, sys, threading
 import os
-
+import copy
+from scipy.interpolate import interp1d
 # Active x-IMU3 connection object – can switch from USB to Bluetooth at runtime
 current_connection = None
 
@@ -73,32 +74,43 @@ def append_to_csv(file_path,newdata):
 
 def calc_position(data):
     """Double-integrate linear acceleration segment → position (vectorised)"""
-    global position_queue, prev_position, DECIMATE_STEP
-
-    if data.size == 0:
-        return
-
-    delta_t   = data[:, 0]
+    global position_queue, prev_position
+    velocity = numpy.zeros((len(data), 3))
+    delta_time = data[:, 0]
     real_time = data[:, 1]
-    acc       = data[:, 2:5]
+    acc = data[:, [2, 3, 4]]
+    for index in range(len(data)):
+        velocity[index] = velocity[index - 1] + delta_time[index] * acc[index]
+    velocity_drift = numpy.zeros((len(data), 3))
+    t = [real_time[0], real_time[-1]]
+    x = [velocity[0, 0], velocity[-1, 0]]
+    y = [velocity[0, 1], velocity[-1, 1]]
+    z = [velocity[0, 2], velocity[-1, 2]]
 
-    # -------- Velocity (Euler integration) ---------------------------------
-    velocity = numpy.cumsum(delta_t[:, None] * acc, axis=0)
+    t_new = real_time[0::]
+    velocity_drift[0::, 0] = interp1d(t, x)(t_new)
+    velocity_drift[0::, 1] = interp1d(t, y)(t_new)
+    velocity_drift[0::, 2] = interp1d(t, z)(t_new)
 
-    # Linear drift removal (no SciPy, fully vectorised)
-    alpha = (real_time - real_time[0]) / (real_time[-1] - real_time[0])
-    velocity -= velocity[0] + alpha[:, None] * (velocity[-1] - velocity[0])
+    velocity = velocity - velocity_drift
 
-    # -------- Position -----------------------------------------------------
-    position = prev_position + numpy.cumsum(delta_t[:, None] * velocity, axis=0)
-    prev_position[:] = position[-1]
-
-    # -------- Enqueue down-sampled data ------------------------------------
+    # Calculate position
+    position = numpy.zeros((len(data), 3))
+    position[-1] = copy.deepcopy(prev_position)
+    for index in range(len(data)):
+        position[index] = position[index - 1] + delta_time[index] * velocity[index]
     position_data = numpy.column_stack((real_time, position))
-    position_queue.extend(position_data[::DECIMATE_STEP])
-
+    # print(position_data)
+    # for i in range(0, len(data)):
+    for i in range(0, len(data), 80):  # we take 5 samples per sec
+        position_queue.append(position_data[i])
     if DEBUG:
         print(position_data[-1])
+    xy_dis = numpy.sqrt((position[-1, 0] - position[0, 0]) ** 2 + (position[-1, 1] - position[0, 1]) ** 2)
+    prev_position = copy.deepcopy(position[-1])
+    if DEBUG:
+        print(f"The step xy distance is" + str(xy_dis))
+
 
 
 def inertial_callback(message):
