@@ -216,7 +216,22 @@ app.layout = html.Div([
                     html.Button("📋 Show All Versions", id="show-summary", className="btn btn-sm btn-info", 
                               style={"marginTop": "10px", "fontSize": "12px"}),
                     html.Div(id="versions-summary", className="mt-2")
-                ])
+                ]),
+                
+                html.Div([
+                    html.Label("Plot View:", className="form-label", style={"fontSize": "12px", "marginTop": "15px", "marginBottom": "5px"}),
+                    dcc.RadioItems(
+                        id="plot-mode-toggle",
+                        options=[
+                            {"label": "2D View", "value": "2d"},
+                            {"label": "3D View", "value": "3d"}
+                        ],
+                        value="2d",
+                        className="form-check",
+                        style={"fontSize": "12px"},
+                        labelStyle={"display": "inline-block", "marginRight": "15px"}
+                    )
+                ], style={"marginTop": "10px"})
             ])
         ], className="col-md-6"),
 
@@ -345,9 +360,8 @@ def show_versions_summary(n_clicks):
 
 @callback(
     Output("plot-container", "children"),
-    Output("data-count", "children"),
     Input("file-dropdown", "value"),
-    State("plot-mode", "value"),
+    Input("plot-mode-toggle", "value"),
     prevent_initial_call=False
 )
 def update_plot(selected_file, plot_mode):
@@ -356,7 +370,7 @@ def update_plot(selected_file, plot_mode):
     if not selected_file:
         return html.Div([
             html.H5("📂 Please select a file to visualize", style={"textAlign": "center", "color": "#6c757d", "marginTop": "50px"})
-        ]), "0"
+        ])
     
     # Load historical data
     df = load_historical_data(selected_file)
@@ -364,7 +378,7 @@ def update_plot(selected_file, plot_mode):
     if df is None or df.empty:
         return html.Div([
             html.H5("❌ No data available in selected file", style={"textAlign": "center", "color": "#dc3545", "marginTop": "50px"})
-        ]), "0"
+        ])
     
     # Handle different column naming conventions
     if "Time from start[s]" in df.columns:
@@ -373,7 +387,7 @@ def update_plot(selected_file, plot_mode):
     else:
         return html.Div([
             html.H5("❌ Invalid file format - missing required columns", style={"textAlign": "center", "color": "#dc3545", "marginTop": "50px"})
-        ]), "0"
+        ])
     
     data_count = len(df)
     
@@ -382,6 +396,7 @@ def update_plot(selected_file, plot_mode):
     algorithm_name = "RealTimeNewAlg" if "new_alg" in filename.lower() or "newalg" in filename.lower() else "RealTime"
     color = "#007bff" if algorithm_name == "RealTimeNewAlg" else "#28a745"
     
+    # Use plot_mode from the toggle input
     if plot_mode == "3d":
         fig = go.Figure([go.Scatter3d(
             x=x, y=y, z=z,
@@ -429,7 +444,7 @@ def update_plot(selected_file, plot_mode):
         ),
         html.P(f"Algorithm: {algorithm_name} | Source: Offline | File: {Path(selected_file).name}", 
                style={"textAlign": "center", "color": "#6c757d", "fontSize": "12px"})
-    ]), str(data_count)
+    ])
 
 # -------------------------------------------------------------
 # Cleanup and Signal Handling
