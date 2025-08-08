@@ -12,7 +12,11 @@ import numpy as np
 import pandas as pd
 
 # Import configuration
-from config import CONFIG, algorithms, paths, device, data_processing, logging, DemoMode
+from config import CONFIG, algorithms, paths, device, data_processing, logging as log_config, DemoMode
+import logging
+
+# Set up logger for algorithm manager
+logger = logging.getLogger("algorithm_manager")
 
 # Add device_listener to path using configuration
 sys.path.append(str(paths.DEVICE_LISTENER_DIR))
@@ -36,7 +40,7 @@ class AlgorithmRunner:
         if self.running:
             return False
             
-        print(f"[{self.name}] Starting algorithm...")
+        logger.info(f"[{self.name}] Starting algorithm...")
         
         try:
             # Skip module import for CSV playback mode
@@ -85,23 +89,23 @@ class AlgorithmRunner:
             if self.name == "demo_csv_playback":
                 # Simple CSV playback mode 
                 if self._start_csv_playback():
-                    print(f"[{self.name}] CSV playback started successfully")
+                    logger.info(f"[{self.name}] CSV playback started successfully")
                     return True
                 else:
-                    print(f"[{self.name}] Failed to start CSV playback")
+                    logger.error(f"[{self.name}] Failed to start CSV playback")
                     return False
             else:
                 # Regular algorithms need device connection
                 if self._connect_and_start():
                     self.running = True
-                    print(f"[{self.name}] Algorithm started successfully")
+                    logger.info(f"[{self.name}] Algorithm started successfully")
                     return True
                 else:
-                    print(f"[{self.name}] Failed to connect to device")
+                    logger.error(f"[{self.name}] Failed to connect to device")
                     return False
                 
         except Exception as e:
-            print(f"[{self.name}] Error starting algorithm: {e}")
+            logger.error(f"[{self.name}] Error starting algorithm: {e}")
             import traceback
             traceback.print_exc()
             return False
@@ -111,7 +115,7 @@ class AlgorithmRunner:
         if not self.running:
             return
             
-        print(f"[{self.name}] Stopping algorithm...")
+        logger.info(f"[{self.name}] Stopping algorithm...")
         self.running = False
         
         # Handle different algorithm types
@@ -127,7 +131,7 @@ class AlgorithmRunner:
                 except:
                     pass
         
-        print(f"[{self.name}] Algorithm stopped")
+        logger.info(f"[{self.name}] Algorithm stopped")
     
     def _initialize_algorithm_state(self):
         """Initialize algorithm global state variables"""
@@ -193,23 +197,23 @@ class AlgorithmRunner:
         try:
             import ximu3
             
-            print(f"[{self.name}] Searching for devices...")
+            logger.info(f"[{self.name}] Searching for devices...")
             
             # Try USB first
             devices = ximu3.PortScanner.scan_filter(ximu3.CONNECTION_TYPE_USB)
             if devices:
                 dev = devices[0]
-                print(f"[{self.name}] USB device found: {dev.device_name} {dev.serial_number}")
+                logger.info(f"[{self.name}] USB device found: {dev.device_name} {dev.serial_number}")
                 connection_info = dev.connection_info
             else:
                 # Try Bluetooth
                 bt_devices = ximu3.PortScanner.scan_filter(ximu3.CONNECTION_TYPE_BLUETOOTH)
                 if bt_devices:
                     dev = bt_devices[0]
-                    print(f"[{self.name}] Bluetooth device found: {dev.device_name} {dev.serial_number}")
+                    logger.info(f"[{self.name}] Bluetooth device found: {dev.device_name} {dev.serial_number}")
                     connection_info = dev.connection_info
                 else:
-                    print(f"[{self.name}] No X-IMU3 devices found")
+                    logger.warning(f"[{self.name}] No X-IMU3 devices found")
                     return False
             
             # Create connection
@@ -230,14 +234,14 @@ class AlgorithmRunner:
             
             # Open connection
             if connection.open() != ximu3.RESULT_OK:
-                print(f"[{self.name}] Unable to open connection")
+                logger.error(f"[{self.name}] Unable to open connection")
                 return False
             
-            print(f"[{self.name}] Connected and recording...")
+            logger.info(f"[{self.name}] Connected and recording...")
             return True
             
         except Exception as e:
-            print(f"[{self.name}] Error connecting to device: {e}")
+            logger.error(f"[{self.name}] Error connecting to device: {e}")
             return False
     
     def _start_csv_playback(self):
@@ -247,10 +251,10 @@ class AlgorithmRunner:
             demo_csv_path = "/Users/lidorvol/PycharmProjects/air-navigator/demo_data/2025-08-05_13-34-11_RealTimeV2_positions.csv"
             
             if not os.path.exists(demo_csv_path):
-                print(f"[{self.name}] Demo CSV file not found: {demo_csv_path}")
+                logger.error(f"[{self.name}] Demo CSV file not found: {demo_csv_path}")
                 return False
             
-            print(f"[{self.name}] Starting CSV playback from: {demo_csv_path}")
+            logger.info(f"[{self.name}] Starting CSV playback from: {demo_csv_path}")
             
             # Store the demo CSV path for playback
             self.demo_csv_path = demo_csv_path
@@ -259,7 +263,7 @@ class AlgorithmRunner:
             
             # Load the CSV data
             self.demo_data = pd.read_csv(demo_csv_path)
-            print(f"[{self.name}] Loaded {len(self.demo_data)} data points")
+            logger.info(f"[{self.name}] Loaded {len(self.demo_data)} data points")
             
             # Set running to True BEFORE starting the thread
             self.running = True
@@ -269,7 +273,7 @@ class AlgorithmRunner:
             return True
                 
         except Exception as e:
-            print(f"[{self.name}] Error starting CSV playback: {e}")
+            logger.error(f"[{self.name}] Error starting CSV playback: {e}")
             import traceback
             traceback.print_exc()
             return False
@@ -277,14 +281,14 @@ class AlgorithmRunner:
     def _start_playback_thread(self):
         """Start simple CSV playback thread"""
         def playback_worker():
-            print(f"[{self.name}] Starting CSV playback thread...")
-            print(f"[{self.name}] self.running = {self.running}")
-            print(f"[{self.name}] Data points available: {len(self.demo_data)}")
+            logger.debug(f"[{self.name}] Starting CSV playback thread...")
+            logger.debug(f"[{self.name}] self.running = {self.running}")
+            logger.debug(f"[{self.name}] Data points available: {len(self.demo_data)}")
             
             # Get the time column and normalize to start from 0
             time_column = self.demo_data['Time from start[s]']
             first_timestamp = time_column.iloc[0]
-            print(f"[{self.name}] First timestamp: {first_timestamp}")
+            logger.debug(f"[{self.name}] First timestamp: {first_timestamp}")
             
             while self.running and self.playback_index < len(self.demo_data):
                 try:
@@ -319,20 +323,20 @@ class AlgorithmRunner:
                     time.sleep(0.1)  # Update every 100ms
                     
                 except Exception as e:
-                    print(f"[{self.name}] Playback error: {e}")
+                    logger.error(f"[{self.name}] Playback error: {e}")
                     import traceback
                     traceback.print_exc()
                     break
             
             # Loop if reached end
             if self.running and self.playback_index >= len(self.demo_data) - 1:
-                print(f"[{self.name}] Trajectory complete, looping...")
+                logger.info(f"[{self.name}] Trajectory complete, looping...")
                 self.playback_index = 0
                 self.playback_start_time = time.time()
                 # Restart the thread
                 threading.Thread(target=playback_worker, daemon=True).start()
             else:
-                print(f"[{self.name}] Playback thread finished")
+                logger.info(f"[{self.name}] Playback thread finished")
         
         threading.Thread(target=playback_worker, daemon=True).start()
     
@@ -342,31 +346,45 @@ class AlgorithmRunner:
             return
             
         try:
-            # Clear old data and load current progressive data
-            self.position_data.clear()
+            # Only add new data points, don't clear existing ones
+            current_position_count = len(self.position_data)
             
-            # Get data up to current playback index
-            current_data = self.demo_data.iloc[:self.playback_index + 1].copy()
-            
-            # Normalize timestamps
-            time_column = self.demo_data['Time from start[s]']
-            first_timestamp = time_column.iloc[0]
-            current_data['Time from start[s]'] = current_data['Time from start[s]'] - first_timestamp
-            
-            # Add data to deque for plotting
-            max_points = algorithms.MAX_LIVE_DATA_POINTS
-            data_to_use = current_data if max_points is None else current_data.tail(max_points)
-            
-            for _, row in data_to_use.iterrows():
-                self.position_data.append([
-                    row['Time from start[s]'],
-                    row['X[m]'],
-                    row['Y[m]'],
-                    row['Z[m]']
-                ])
+            # Check if we need to add new points
+            if self.playback_index >= current_position_count:
+                # Get the new points we need to add
+                new_data = self.demo_data.iloc[current_position_count:self.playback_index + 1].copy()
+                
+                if not new_data.empty:
+                    # Normalize timestamps
+                    time_column = self.demo_data['Time from start[s]']
+                    first_timestamp = time_column.iloc[0]
+                    new_data['Time from start[s]'] = new_data['Time from start[s]'] - first_timestamp
+                    
+                    # Add only the new data points
+                    for _, row in new_data.iterrows():
+                        self.position_data.append([
+                            row['Time from start[s]'],
+                            row['X[m]'],
+                            row['Y[m]'],
+                            row['Z[m]']
+                        ])
+                    
+                    # Debug: Log when we add new points to detect potential jumps
+                    if len(new_data) > 0:
+                        last_point = new_data.iloc[-1]
+                        if log_config.DEBUG_ARROW_SIZING:  # Use debug setting for position tracking
+                            logger.debug(f"[{self.name}] Added {len(new_data)} new points. Latest: ({last_point['X[m]']:.2f}, {last_point['Y[m]']:.2f})")
+                    
+                    # Apply memory limit by removing old points if needed
+                    max_points = algorithms.MAX_LIVE_DATA_POINTS
+                    if max_points is not None and len(self.position_data) > max_points:
+                        # Remove oldest points to stay within limit
+                        excess = len(self.position_data) - max_points
+                        for _ in range(excess):
+                            self.position_data.popleft()
                 
         except Exception as e:
-            print(f"[{self.name}] Error updating position data: {e}")
+            logger.error(f"[{self.name}] Error updating position data: {e}")
     
     def _update_position_data(self):
         """Read latest data from CSV file and update position_data"""
@@ -378,20 +396,38 @@ class AlgorithmRunner:
             df = pd.read_csv(self.csv_file_path)
             
             if not df.empty:
-                # Clear old data and load new data
-                self.position_data.clear()
+                # Only update if we have more data than before
+                current_count = len(self.position_data)
+                new_count = len(df)
                 
-                # Add data to deque (keep recent data for plotting)
-                # Use all data if unlimited, or limit if specified
-                max_points = algorithms.MAX_LIVE_DATA_POINTS
-                df_to_use = df if max_points is None else df.tail(max_points)
-                for _, row in df_to_use.iterrows():
-                    self.position_data.append([
-                        row['Time from start[s]'],
-                        row['X[m]'],
-                        row['Y[m]'],
-                        row['Z[m]']
-                    ])
+                if new_count > current_count:
+                    # Add only new rows
+                    new_rows = df.iloc[current_count:]
+                    for _, row in new_rows.iterrows():
+                        self.position_data.append([
+                            row['Time from start[s]'],
+                            row['X[m]'],
+                            row['Y[m]'],
+                            row['Z[m]']
+                        ])
+                    
+                    # Apply memory limit by removing old points if needed
+                    max_points = algorithms.MAX_LIVE_DATA_POINTS
+                    if max_points is not None and len(self.position_data) > max_points:
+                        # Remove oldest points to stay within limit
+                        excess = len(self.position_data) - max_points
+                        for _ in range(excess):
+                            self.position_data.popleft()
+                elif new_count < current_count:
+                    # CSV was reset (new session), reload everything
+                    self.position_data.clear()
+                    for _, row in df.iterrows():
+                        self.position_data.append([
+                            row['Time from start[s]'],
+                            row['X[m]'],
+                            row['Y[m]'],
+                            row['Z[m]']
+                        ])
                     
         except Exception as e:
             # File might be being written to, ignore read errors
@@ -495,12 +531,19 @@ class AlgorithmManager:
         if not self.current_algorithm:
             return False
         
+        # Skip compass calibration for demo mode - not needed and can cause issues
+        if self.current_algorithm.name == "demo_csv_playback":
+            self.north_calibration_offset = 0.0
+            self.is_calibrated = True
+            logger.info("[Compass] Compass calibration disabled for demo mode")
+            return True
+        
         # First try to use current arrow heading
         if self.current_arrow_heading is not None:
             # Set this direction as north (0 degrees)
             self.north_calibration_offset = -self.current_arrow_heading
             self.is_calibrated = True
-            print(f"[Compass] Calibrated north to arrow direction: {self.current_arrow_heading:.1f}°")
+            logger.info(f"[Compass] Calibrated north to arrow direction: {self.current_arrow_heading:.1f}°")
             return True
         
         # If no current heading, try to get any recent movement
@@ -524,14 +567,14 @@ class AlgorithmManager:
                     self.north_calibration_offset = -heading_deg
                     self.is_calibrated = True
                     self.current_arrow_heading = heading_deg  # Set it for consistency
-                    print(f"[Compass] Calibrated north to recent movement: {heading_deg:.1f}°")
+                    logger.info(f"[Compass] Calibrated north to recent movement: {heading_deg:.1f}°")
                     return True
         
         # Last resort: calibrate to north (0°) if no movement at all
         self.north_calibration_offset = 0.0
         self.is_calibrated = True
         self.current_arrow_heading = 90.0  # Point north
-        print("[Compass] Calibrated to north (no movement detected)")
+        logger.info("[Compass] Calibrated to north (no movement detected)")
         return True
     
     def calculate_current_heading(self, df) -> Optional[float]:
