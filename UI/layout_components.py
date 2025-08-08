@@ -14,6 +14,11 @@ def create_main_layout(algo_options: List[Dict[str, Any]]):
         dcc.Store(id="plot-mode", data=ui.DEFAULT_PLOT_MODE),
         dcc.Store(id="show-arrows", data=["arrows"] if ui.DEFAULT_SHOW_ARROWS else []),
         dcc.Store(id="data-count", data="0"), #can be deleted
+        
+        # Pin point calibration stores
+        dcc.Store(id="calibration-state", data="pin_a"),  # "pin_a", "pin_b", "reset"
+        dcc.Store(id="calibration-point-a", data=None),
+        dcc.Store(id="calibration-point-b", data=None),
         # 👇 This makes sure it's rendered
         dcc.Interval(id="startup-check", interval=ui.STARTUP_CHECK_INTERVAL, n_intervals=0, max_intervals=1),
         dcc.Interval(id="on-init-trigger", interval=ui.INIT_TRIGGER_INTERVAL, n_intervals=0, max_intervals=1),
@@ -29,12 +34,37 @@ def create_main_layout(algo_options: List[Dict[str, Any]]):
 
         html.Div([
             html.Div([
-                html.H4("Distance", style={
+                html.H4("📍 Positioning", style={
                     "marginBottom": "1vh",
                     "borderBottom": "0.2vh solid #888",
                     "color": "white"
                 }),
-                html.Div(id="Distance-data", style={"color": "white"})
+                html.Div([
+                    html.Small("Distance: ", style={"color": "#ccc", "fontSize": "12px"}),
+                    html.Span(id="Distance-data", style={"color": "white", "fontSize": "16px", "fontWeight": "bold"})
+                ], style={"marginBottom": "8px"}),
+                
+                html.Button("📍 Pin Point A", 
+                    id="pin-point-btn", 
+                    className="btn btn-primary",
+                    style={
+                        "width": "100%",
+                        "marginBottom": "8px",
+                        "fontSize": "14px",
+                        "fontWeight": "bold",
+                        "padding": "8px 12px",
+                        "minHeight": "35px"
+                    }
+                ),
+                html.Div(id="pin-point-status", 
+                    children="Click to set Point A",
+                    style={
+                        "color": "#ccc",
+                        "fontSize": "11px",
+                        "textAlign": "center",
+                        "lineHeight": "1.3"
+                    }
+                )
             ], style={
                 "backgroundColor": "#444",
                 "padding": "2vh",
@@ -79,6 +109,8 @@ def create_main_layout(algo_options: List[Dict[str, Any]]):
                 "minHeight": "20vh",
                 "flex": "1"
             }),
+
+
 
         ], style={
             "width": "20vw",

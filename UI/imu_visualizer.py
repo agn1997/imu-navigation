@@ -173,9 +173,11 @@ def update_compass(timer_clicks):
     Output("data-count", "data"),
     Input("timer", "n_intervals"),
     State("plot-mode", "data"),
-    State("show-arrows", "data")
+    State("show-arrows", "data"),
+    State("calibration-point-a", "data"),
+    State("calibration-point-b", "data")
 )
-def update_plot(timer_clicks, plot_mode, show_arrows):
+def update_plot(timer_clicks, plot_mode, show_arrows, point_a, point_b):
     df = algo_manager.get_current_data()
 
     if df is None or df.empty:
@@ -374,6 +376,41 @@ def update_plot(timer_clicks, plot_mode, show_arrows):
                 name="Current Position",
                 showlegend=False
             ))
+        
+        # Add pinned point markers to the plot
+        if point_a is not None:
+            fig.add_trace(go.Scatter(
+                x=[point_a[0]], y=[point_a[1]],
+                mode="markers+text",
+                marker=dict(
+                    size=16,
+                    color="#00FF00",  # Green for Point A
+                    symbol="star",
+                    line=dict(width=3, color="white")
+                ),
+                text=["A"],
+                textposition="middle center",
+                textfont=dict(color="white", size=12, family="Arial Black"),
+                name="Point A",
+                showlegend=False
+            ))
+        
+        if point_b is not None:
+            fig.add_trace(go.Scatter(
+                x=[point_b[0]], y=[point_b[1]],
+                mode="markers+text",
+                marker=dict(
+                    size=16,
+                    color="#0080FF",  # Blue for Point B
+                    symbol="star",
+                    line=dict(width=3, color="white")
+                ),
+                text=["B"],
+                textposition="middle center",
+                textfont=dict(color="white", size=12, family="Arial Black"),
+                name="Point B",
+                showlegend=False
+            ))
 
         # Auto-follow the current position (like GPS navigation) - from config
         x_range, y_range = None, None
@@ -486,6 +523,50 @@ def signal_handler(signum, frame):
 
 signal.signal(signal.SIGINT, signal_handler)
 signal.signal(signal.SIGTERM, signal_handler)
+
+# Pin Point Calibration Callback
+@callback(
+    Output("pin-point-btn", "children"),
+    Output("pin-point-status", "children"),
+    Output("calibration-state", "data"),
+    Output("calibration-point-a", "data"),
+    Output("calibration-point-b", "data"),
+    Input("pin-point-btn", "n_clicks"),
+    State("calibration-state", "data"),
+    State("calibration-point-a", "data"),
+    State("calibration-point-b", "data"),
+    prevent_initial_call=True
+)
+def handle_pin_point_button(n_clicks, current_state, point_a, point_b):
+    """Handle pin point button clicks to store trajectory positions"""
+    if n_clicks is None:
+        return "📍 Pin Point A", "Click to set Point A", "pin_a", None, None
+    
+    # Get current trajectory position
+    df = algo_manager.get_current_data()
+    if df is None or df.empty:
+        return "📍 Pin Point A", "No trajectory data available", "pin_a", point_a, point_b
+    
+    # Get the latest position
+    current_x = df["X[m]"].iloc[-1]
+    current_y = df["Y[m]"].iloc[-1]
+    current_position = [current_x, current_y]
+    
+    logger.info(f"Pin point button clicked. Current state: {current_state}, Position: {current_position}")
+    
+    if current_state == "pin_a":
+        # Set Point A and move to Point B state
+        status_text = f"Point A set: ({current_x:.2f}, {current_y:.2f})\nClick to set Point B"
+        return "📍 Pin Point B", status_text, "pin_b", current_position, point_b
+        
+    elif current_state == "pin_b":
+        # Set Point B and move to Reset state
+        status_text = f"Point A: ({point_a[0]:.2f}, {point_a[1]:.2f})\nPoint B: ({current_x:.2f}, {current_y:.2f})\nCalibration complete!"
+        return "🔄 Reset", status_text, "reset", point_a, current_position
+        
+    else:  # current_state == "reset"
+        # Reset and go back to Point A state
+        return "📍 Pin Point A", "Click to set Point A", "pin_a", None, None
 
 if __name__ == "__main__":
     logger.info("Starting Air Navigator UI...")
