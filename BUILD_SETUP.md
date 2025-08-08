@@ -51,13 +51,23 @@ python build.py
 
 ```
 air-navigator/
-├── UI/
-│   └── imu_visualizer.py    # 🌟 Complete app (all fixes)
-├── device_listener/         # Algorithm files
-├── utils/                   # Analysis tools
-│   └── old/                # Development files (ignored by git)
-├── build.py                # 🚀 Simple build script
-├── requirements.txt        # 📦 All dependencies
+├── UI/                      # Real-time visualization interface
+│   ├── imu_visualizer.py   # 🌟 Complete app (all fixes)
+│   ├── algorithm_manager.py # Algorithm execution management
+│   ├── layout_components.py # UI components and styling
+│   └── components/         # Reusable UI components
+├── offline_ui/             # Advanced offline analysis tools
+│   └── offline_visualizer.py # Satellite overlay visualizer
+├── device_listener/        # Core IMU algorithms
+│   ├── real_time.py       # Original algorithm
+│   ├── real_time_new_alg.py # Enhanced algorithm
+│   └── real_time_v*.py    # Algorithm variants
+├── utils/                  # Processing and analysis tools
+│   ├── offline_processor.py # Batch processor
+│   ├── compare_algorithms.py # Algorithm comparison
+│   └── old/               # Development files (ignored by git)
+├── build.py               # 🚀 Simple build script
+├── requirements.txt       # 📦 All dependencies
 └── .gitignore             # 🚫 Excludes build artifacts
 ```
 

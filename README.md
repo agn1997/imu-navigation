@@ -16,6 +16,7 @@ The core logic lives in [`real_time.py`](device_listener/real_time.py).  The scr
 4. How it works
 5. Project structure
 6. Troubleshooting
+7. Documentation Index
 
 ---
 
@@ -46,14 +47,42 @@ $ pip install -r requirements.txt
 
 ## 2&nbsp;· Running the demo
 
+### Direct Algorithm Execution
 1. Connect an x-IMU3 via USB and power it on.
-2. Run the script:
+2. Run a specific algorithm:
 
 ```bash
-$ python real_time.py
+$ python device_listener/real_time.py
+$ python device_listener/real_time_new_alg.py
+$ python device_listener/real_time_v2.py
 ```
 
-3. The script automatically scans for USB devices (falls back to Bluetooth), opens the first one it finds, and begins logging.  When motion is detected, position estimates are appended to a time-stamped CSV file inside `IMU_positions_exp/`.
+### Real-time Visualization Interface
+For interactive algorithm selection and live visualization:
+
+```bash
+$ python UI/imu_visualizer.py
+```
+Access at http://localhost:8050
+
+### Offline Analysis Tools
+For advanced analysis of previously collected data:
+
+```bash
+$ python offline_ui/offline_visualizer.py
+```
+Access at http://localhost:8051
+
+The script automatically scans for USB devices (falls back to Bluetooth), opens the first one it finds, and begins logging. When motion is detected, position estimates are appended to a time-stamped CSV file inside `IMU_positions_exp/`.
+
+### Offline Processing Workflow
+For processing raw microSD data through existing algorithms:
+
+```bash
+$ python utils/offline_processor.py
+```
+
+This batch-processes raw data through all available algorithms for comparison and analysis.
 
 ### Keyboard / Signal controls
 
@@ -108,11 +137,29 @@ One row is written every ~0.2 s (5 Hz), controlled by the `for i in range(0, len
 
 ```
 air-navigator/
-├── real_time.py              # Main script
-├── requirements.txt          # Python dependencies
-├── IMU_positions_exp/        # Auto-created output folder
-└── docs/
-    └── real_time.md          # Detailed developer documentation
+├── device_listener/          # Core IMU algorithms
+│   ├── real_time.py         # Original algorithm (single threshold)
+│   ├── real_time_new_alg.py # Enhanced algorithm (dual thresholds)
+│   ├── real_time_v2.py      # Algorithm variant v2
+│   ├── real_time_v3.py      # Algorithm variant v3
+│   └── old/                 # Legacy implementations
+├── UI/                      # Real-time visualization interface
+│   ├── imu_visualizer.py    # Main real-time visualizer
+│   ├── algorithm_manager.py # Algorithm execution management
+│   ├── layout_components.py # UI components and styling
+│   └── components/          # Reusable UI components
+├── offline_ui/              # Advanced offline analysis tools
+│   ├── offline_visualizer.py # Satellite overlay visualizer
+│   └── Cinema_City_Glilot_Parking_Lot.tif # Sample GeoTIFF
+├── utils/                   # Processing and analysis utilities
+│   ├── offline_processor.py # Batch processor for raw data
+│   ├── compare_algorithms.py # Algorithm comparison tools
+│   └── quick_compare.py     # Simple comparison utility
+├── build.py                 # Windows executable build script
+├── requirements.txt         # Python dependencies
+├── IMU_positions_exp/       # Real-time data output folder
+├── offline_results/         # Batch processing output folder
+└── raw_data/               # Raw microSD data storage
 ```
 
 ---
@@ -161,6 +208,35 @@ These are *optional*; core recording still works without them.
    python imu_data_simulator.py
    ```
    Your default browser should open at <http://localhost:8050> showing a live-updating 3-D plot. The viewer preserves your zoom/rotation between refreshes.
+
+---
+
+## 7&nbsp;· Documentation Index
+
+### **📚 Core Documentation**
+- **[Main README](README.md)** - This file: overview, installation, basic usage
+- **[Build Setup](BUILD_SETUP.md)** - Windows executable build guide
+- **[Algorithm Development](ADDING_NEW_ALGORITHMS.md)** - Comprehensive guide for adding new algorithms
+- **[Technical Improvements](IMPROVEMENTS.md)** - Performance optimizations and change log
+
+### **🔧 Component Documentation**
+- **[Core Algorithms](device_listener/README.md)** - IMU processing algorithms documentation
+- **[Real-time UI](UI/README.md)** - Live visualization interface guide
+- **[Offline Analysis](offline_ui/README.md)** - Advanced analysis tools overview
+- **[Offline Visualizer Details](offline_ui/OFFLINE_VISUALIZER_README.md)** - Satellite overlay technical guide
+- **[Utils & Analysis](utils/README.md)** - Processing and comparison tools
+- **[Offline Processor](utils/README_offline_processor.md)** - Batch processing documentation
+
+### **🚀 Quick Start Guides**
+| Component | Purpose | Documentation |
+|-----------|---------|---------------|
+| **Algorithm execution** | Direct IMU processing | [device_listener/README.md](device_listener/README.md) |
+| **Real-time visualization** | Live data collection | [UI/README.md](UI/README.md) |
+| **Offline analysis** | Advanced trajectory study | [offline_ui/README.md](offline_ui/README.md) |
+| **Batch processing** | Raw data processing | [utils/README_offline_processor.md](utils/README_offline_processor.md) |
+| **Algorithm comparison** | Performance analysis | [utils/README.md](utils/README.md) |
+| **Windows deployment** | Executable creation | [BUILD_SETUP.md](BUILD_SETUP.md) |
+| **Algorithm development** | Adding new algorithms | [ADDING_NEW_ALGORITHMS.md](ADDING_NEW_ALGORITHMS.md) |
 
 ---
 

@@ -1,18 +1,20 @@
-# Air Navigator UI Tools
+# Air Navigator UI - Real-time Visualization
 
-This folder contains two specialized visualization tools for different use cases:
+This folder contains the **real-time visualization interface** for live IMU data collection and algorithm testing.
 
 ## 🚀 Real-time Visualizer (`imu_visualizer.py`)
 
-**Purpose**: Live IMU data collection and visualization with algorithm selection
+**Purpose**: Live IMU data collection and visualization with interactive algorithm selection
 
 **Features**:
-- Real-time algorithm execution (RealTime, RealTimeNewAlg)  
-- Live position tracking and visualization
-- Start/Stop controls for data collection
-- Basic historical data viewing
-- 2D/3D plotting modes
-- CSV data export
+- **Real-time algorithm execution** with live algorithm switching
+- **Live position tracking** and visualization (2D/3D)
+- **Compass widget** with heading display and calibration
+- **Start/Stop controls** for data collection sessions
+- **Algorithm comparison** with side-by-side visualization
+- **Historical data viewing** ("Show Last Results" feature)
+- **CSV data export** with timestamped filenames
+- **Modern browser support** with zoom/pan capabilities
 
 **Usage**:
 ```bash
@@ -22,59 +24,57 @@ python UI/imu_visualizer.py
 
 **Best for**:
 - Live IMU data collection sessions
-- Real-time algorithm testing  
-- Active position tracking
-- Quick historical data checks
+- Real-time algorithm testing and development
+- Active position tracking during experiments
+- Quick algorithm performance comparison
+- Interactive sensor calibration
+
+## 🏗️ Architecture Components
+
+This UI is built with a modular architecture for maintainability:
+
+### Core Components
+- **`imu_visualizer.py`** - Main application with Dash callbacks
+- **`algorithm_manager.py`** - Algorithm execution and state management
+- **`layout_components.py`** - UI layout and styling components
+
+### Supporting Modules  
+- **`components/compass.py`** - Compass widget implementation
+- **`templates/`** - Layout templates and styling utilities
 
 ---
 
-## 🗂️ Offline Data Viewer (`offline_visualizer.py`)
+## 📊 Typical Real-time Workflow
 
-**Purpose**: Advanced analysis of previously processed IMU data
+1. **Start Collection**: Launch `imu_visualizer.py` and select algorithm
+2. **Monitor Live Data**: Watch real-time position tracking and compass
+3. **Collect Sessions**: Use Start/Stop controls for data collection  
+4. **Quick Analysis**: Use "Show Last Results" for immediate feedback
+5. **Compare Algorithms**: Switch between algorithms during sessions
 
-**Features**:
-- Advanced file selection with detailed metadata
-- Algorithm filtering (All, RealTime, RealTimeNewAlg)
-- Rich file information (size, points, timestamps)
-- Version comparison and summary tools
-- Optimized for offline data analysis
-- No real-time functionality (focused on analysis)
+## 🔗 Integration with Other Tools
 
-**Usage**:
-```bash
-python UI/offline_visualizer.py
-```
-**Access**: http://localhost:8051
+The real-time UI integrates with the broader Air Navigator ecosystem:
 
-**Best for**:
-- Analyzing offline processing results
-- Comparing algorithm performance
-- Studying historical walking patterns
-- Research and algorithm development
-
----
-
-## 📊 Typical Workflow
-
-1. **Collect Data**: Use `imu_visualizer.py` for live sessions
-2. **Process Offline**: Use `utils/offline_processor.py` on raw data
-3. **Analyze Results**: Use `offline_visualizer.py` for detailed analysis
-4. **Compare Algorithms**: Filter and compare different approaches
-
----
+- **Data Output**: Sessions saved to `../IMU_positions_exp/` for later analysis
+- **Offline Processing**: Raw data can be batch-processed via `../utils/offline_processor.py`
+- **Advanced Analysis**: Use `../offline_ui/offline_visualizer.py` for satellite overlay and detailed study
+- **Algorithm Comparison**: Use `../utils/compare_algorithms.py` for statistical analysis
 
 ## 🎯 File Organization
 
-Both tools automatically discover data from:
-- `offline_results/` - Processed offline data
-- `UI/IMU_positions_exp/` - Real-time session data
+Real-time data is automatically organized as:
+- **Output Location**: `../IMU_positions_exp/`
+- **Naming Pattern**: `{algorithm}_IMU_positions_{timestamp}.csv`
+- **Automatic Discovery**: Historical data automatically detected for "Show Last Results"
 
 ## 💡 Pro Tips
 
-- Run both tools simultaneously on different ports for live+analysis workflow
-- Use offline viewer's filter options to focus on specific algorithms
-- Check file metadata before loading large datasets
-- Use the summary view to get quick overview of all available data
+- **Multi-algorithm Testing**: Use algorithm dropdown to quickly switch between approaches
+- **Session Management**: Use descriptive start/stop timing for organized data collection
+- **Compass Calibration**: Use "Calibrate North" when starting new location sessions
+- **Performance Monitoring**: Watch real-time graphs for algorithm behavior insights
+- **Cross-tool Workflow**: Keep this running while using offline tools on different ports
 
 ---
 

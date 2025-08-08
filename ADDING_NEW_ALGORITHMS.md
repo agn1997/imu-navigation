@@ -8,7 +8,7 @@ Adding a new algorithm requires updates to **5 core components**:
 1. **Algorithm Implementation** (`device_listener/`)
 2. **Offline Processor** (`utils/offline_processor.py`)
 3. **Real-time UI** (`UI/imu_visualizer.py`)
-4. **Offline Visualizer** (`UI/offline_visualizer.py`)
+4. **Offline Visualizer** (`offline_ui/offline_visualizer.py`)
 5. **Documentation**
 
 ---
@@ -280,6 +280,8 @@ class YourAlgorithmAlgorithm(BaseAlgorithm):
 ```
 
 **Update Algorithm Manager:**
+
+Add your algorithm to `UI/algorithm_manager.py`:
 ```python
 class AlgorithmManager:
     def __init__(self):
@@ -294,7 +296,7 @@ class AlgorithmManager:
 
 ## 🔧 Step 4: Update Offline Visualizer
 
-### Location: `UI/offline_visualizer.py`
+### Location: `offline_ui/offline_visualizer.py`
 
 **Update Algorithm Parsing:**
 ```python
@@ -397,7 +399,7 @@ ls offline_results/*YourAlgorithmName*
 ### **🧪 Test Visualization**
 ```bash
 # Test offline visualizer
-python UI/offline_visualizer.py
+python offline_ui/offline_visualizer.py
 # → Should show YourAlgorithmName files in dropdown
 ```
 
@@ -419,7 +421,7 @@ When adding `your_algorithm_name`, you'll modify these files:
 | `device_listener/your_algorithm_name.py` | **NEW** | Main algorithm implementation |
 | `utils/offline_processor.py` | **MODIFY** | Add processor class and update lists |
 | `UI/imu_visualizer.py` | **MODIFY** | Add algorithm class and manager entry |
-| `UI/offline_visualizer.py` | **MODIFY** | Add parsing and priority rules |
+| `offline_ui/offline_visualizer.py` | **MODIFY** | Add parsing and priority rules |
 | `device_listener/README_your_algorithm.md` | **NEW** | Algorithm documentation |
 
 ---
