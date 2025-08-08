@@ -97,14 +97,23 @@ class Algorithms:
                 "main_queue": 2000,
                 "position_queue": 400
             }
+        },
+        "demo_csv_playback": {
+            "module_name": "demo_csv_playback",
+            "display_name": "🎬 Demo CSV Playback",
+            "description": "Simple CSV trajectory playback - no device required",
+            "file_path": None,  # No module file needed
+            "default_queues": {}
         }
     }
-    
+
+
     # Default algorithm to start with
-    DEFAULT_ALGORITHM = "real_time_v2"
+    DEFAULT_ALGORITHM = "demo_csv_playback"
     
     # Maximum data points to keep in memory for live plotting
-    MAX_LIVE_DATA_POINTS = 1000
+    # Set to None for unlimited, or high value for large datasets
+    MAX_LIVE_DATA_POINTS = None  # Unlimited - can handle 10K+ points
     
     # CSV file naming pattern
     CSV_FILENAME_PATTERN = "{algorithm}_IMU_positions_{timestamp}.csv"
@@ -112,6 +121,36 @@ class Algorithms:
     
     # CSV column headers
     CSV_HEADERS = ['Time from start[s]', 'X[m]', 'Y[m]', 'Z[m]']
+
+# ============================================================================
+# DEMO MODE CONFIGURATION
+# ============================================================================
+
+class DemoMode:
+    """Demo mode configuration for simulating live trajectory without device"""
+    
+    # Enable/disable demo mode functionality
+    ENABLED = True
+    
+    # Path to demo CSV file (relative to project root or absolute)
+    DEMO_CSV_PATH = Paths.PROJECT_ROOT / "demo_data" / "2025-08-05_13-34-11_RealTimeV2_positions.csv"
+    
+    # Demo playback settings
+    PLAYBACK_SPEED_MULTIPLIER = 1.0  # 1.0 = real-time, 2.0 = 2x speed, 0.5 = half speed
+    LOOP_TRAJECTORY = True           # Restart from beginning when trajectory ends
+    START_PAUSED = False             # Whether to start demo in paused state
+    
+    # Time settings for simulation
+    UPDATE_INTERVAL_MS = 100         # How often to update position (milliseconds)
+    TIME_COLUMN = 'Time from start[s]'  # Column name for time data
+    
+    # Demo data validation
+    REQUIRED_COLUMNS = ['Time from start[s]', 'X[m]', 'Y[m]', 'Z[m]']
+    MAX_DEMO_FILE_SIZE_MB = 50       # Maximum allowed demo file size
+    
+    # Demo UI indicators
+    DEMO_STATUS_PREFIX = "🎬 DEMO:"
+    DEMO_ALGORITHM_SUFFIX = " (Demo)"
 
 # ============================================================================
 # UI CONFIGURATION
@@ -142,6 +181,20 @@ class UI:
     
     # Show direction arrows by default
     DEFAULT_SHOW_ARROWS = True
+    
+    # Auto-follow navigation settings (GPS-style following)
+    AUTO_FOLLOW_ENABLED = True          # Enable auto-follow to use FOLLOW_WINDOW_SIZE
+    FOLLOW_WINDOW_SIZE = 40.0           # Meters around current position (25m = 50m total view)
+    TRAIL_POINTS_COUNT = 150           # More trail points for better visibility at larger scale
+    TRAIL_PADDING = 3.0                # Padding around trail (meters)
+    
+    # Arrow configuration settings - ADAPTIVE SIZING
+    ARROW_ADAPTIVE = True               # Enable adaptive arrow sizing based on window size
+    ARROW_SCALE_FACTOR = 0.08           # Arrow size as percentage of window radius (12% = good balance!)
+    ARROW_MIN_SIZE = 0.5                # Minimum arrow size in meters (for very small windows)
+    ARROW_MAX_SIZE = 10.0               # Maximum arrow size in meters (for very large windows)
+    ARROW_HEAD_SIZE = 25.0              # Arrow head size (visual scale) - good visibility
+    ARROW_WIDTH = 1                     # Arrow line width (pixels) - thin but visible
     
     # Color scheme
     COLORS = {
@@ -236,6 +289,23 @@ class Compass:
 class Logging:
     """Logging and debug configuration"""
     
+    # Log levels: DEBUG, INFO, WARNING, ERROR, CRITICAL
+    LOG_LEVEL = "INFO"              # Default log level
+    LOG_FORMAT = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+    LOG_DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
+    
+    # File logging (optional)
+    ENABLE_FILE_LOGGING = False     # Set to True to enable log files
+    LOG_FILE_PATH = "logs/air_navigator.log"
+    MAX_LOG_SIZE_MB = 10           # Maximum log file size in MB
+    LOG_BACKUP_COUNT = 5           # Number of backup log files to keep
+    
+    # Console logging
+    ENABLE_CONSOLE_LOGGING = True   # Always show logs in console
+    
+    # Arrow debugging (can be disabled after development)
+    DEBUG_ARROW_SIZING = False      # Set to True to see arrow size calculations
+    
     # Console output levels
     VERBOSE_LOGGING = False
     SHOW_ALGORITHM_STATUS = True
@@ -328,6 +398,7 @@ class ConfigValidator:
 # Create singleton instances for easy importing
 paths = Paths()
 algorithms = Algorithms()
+demo_mode = DemoMode()
 ui = UI()
 device = Device()
 data_processing = DataProcessing()

@@ -57,6 +57,22 @@ $ python device_listener/real_time_new_alg.py
 $ python device_listener/real_time_v2.py
 ```
 
+### Demo Mode (No Hardware Required)
+Test the visualization without hardware using CSV playback:
+
+```bash
+# The UI automatically includes demo_csv_playback algorithm
+$ python UI/imu_visualizer.py
+# Select "Demo CSV Playback" from the algorithm dropdown
+```
+
+**Demo Features**:
+- **CSV file playback**: Simulates real-time IMU data from `demo_data/2025-08-05_13-34-11_RealTimeV2_positions.csv`
+- **Adaptive arrows**: Direction indicators that scale with zoom level  
+- **Auto-follow mode**: Camera automatically follows the moving position
+- **Configurable visualization**: Adjust arrow size, window size, and trail length
+- **Professional logging**: Structured log output with configurable levels
+
 ### Real-time Visualization Interface
 For interactive algorithm selection and live visualization:
 
@@ -72,12 +88,15 @@ $ python UI/imu_visualizer.py
 
 **Features**:
 - Interactive algorithm selection from dropdown
-- Real-time 2D/3D trajectory visualization  
+- Real-time 2D trajectory visualization with adaptive arrows
+- **Demo Mode**: CSV playback simulation for testing without hardware
 - Compass widget with heading display and calibration
 - Start/Stop controls for data collection sessions
 - Live position tracking with configurable update rates
 - Historical data viewing ("Show Last Results")
 - Configurable algorithms, paths, and UI settings
+- **Adaptive arrow visualization** that scales with zoom level
+- **Professional logging system** with configurable output
 
 ### Offline Analysis Tools
 For advanced analysis of previously collected data:
@@ -136,6 +155,11 @@ paths.OFFLINE_RESULTS_DIR = PROJECT_ROOT / "custom_results"
 ui.PORT = 8060
 ui.COLORS['primary'] = '#007bff'  # Blue theme
 ui.TIMER_INTERVAL = 500           # Faster updates
+
+# Adaptive arrow visualization
+ui.ARROW_ADAPTIVE = True           # Enable adaptive sizing
+ui.ARROW_SCALE_FACTOR = 0.08       # Arrow size as % of window
+ui.FOLLOW_WINDOW_SIZE = 50.0       # Auto-follow window (meters)
 ```
 
 **📡 Device Settings:**
@@ -144,6 +168,21 @@ ui.TIMER_INTERVAL = 500           # Faster updates
 device.INERTIAL_SAMPLE_RATE = 200    # Lower sample rate
 device.CONNECTION_TIMEOUT = 15.0     # Longer timeout
 device.GRAVITY_CONSTANT = 9.80665    # Local gravity
+```
+
+**🎬 Demo Mode:**
+```python
+# Demo CSV playback (no hardware required)
+algorithms.DEFAULT_ALGORITHM = "demo_csv_playback"
+```
+
+**📝 Logging System:**
+```python
+# Professional structured logging
+logging.LOG_LEVEL = "INFO"         # DEBUG, INFO, WARNING, ERROR
+logging.ENABLE_CONSOLE_LOGGING = True
+logging.ENABLE_FILE_LOGGING = False
+logging.DEBUG_ARROW_SIZING = False  # Show arrow calculations
 ```
 
 **For complete configuration guide, see: [`UI/config/README.md`](UI/config/README.md)**

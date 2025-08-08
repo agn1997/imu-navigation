@@ -7,9 +7,53 @@ from dash import html, dcc, callback, Input, Output, State
 import plotly.graph_objects as go
 import plotly.express as px
 from datetime import datetime
+import logging
+import logging.handlers
 
 # Import configuration
-from config import CONFIG, algorithms, ui, paths, logging, get_algorithm_display_options
+from config import CONFIG, algorithms, ui, paths, logging as log_config, get_algorithm_display_options
+
+def setup_logger(name="air_navigator_ui"):
+    """Setup logger based on config settings"""
+    import logging as python_logging  # Use explicit import to avoid confusion
+    logger = python_logging.getLogger(name)
+    logger.setLevel(getattr(python_logging, log_config.LOG_LEVEL))
+    
+    # Clear existing handlers
+    logger.handlers.clear()
+    
+    # Create formatter
+    formatter = python_logging.Formatter(
+        log_config.LOG_FORMAT,
+        datefmt=log_config.LOG_DATE_FORMAT
+    )
+    
+    # Console handler
+    if log_config.ENABLE_CONSOLE_LOGGING:
+        console_handler = python_logging.StreamHandler()
+        console_handler.setFormatter(formatter)
+        logger.addHandler(console_handler)
+    
+    # File handler (if enabled)
+    if log_config.ENABLE_FILE_LOGGING:
+        # Create logs directory if it doesn't exist
+        log_dir = os.path.dirname(log_config.LOG_FILE_PATH)
+        if log_dir and not os.path.exists(log_dir):
+            os.makedirs(log_dir)
+        
+        # Rotating file handler
+        file_handler = python_logging.handlers.RotatingFileHandler(
+            log_config.LOG_FILE_PATH,
+            maxBytes=log_config.MAX_LOG_SIZE_MB * 1024 * 1024,
+            backupCount=log_config.LOG_BACKUP_COUNT
+        )
+        file_handler.setFormatter(formatter)
+        logger.addHandler(file_handler)
+    
+    return logger
+
+# Initialize logger
+logger = setup_logger()
 
 # Import separated components
 from layout_components import (
@@ -55,22 +99,27 @@ def manage_algorithm(start_clicks, stop_clicks, selected_algo):
         if not selected_algo:
             return False, True, "No algorithm selected", {"color": "white", "backgroundColor": COLORS['warning']}
 
+        logger.info(f"Starting algorithm: {selected_algo}")
         if algo_manager.start_algorithm(selected_algo):
+            logger.info(f"Algorithm '{selected_algo}' started successfully")
             return True, False, "Running", {"color": "white", "backgroundColor": COLORS['success']}
         else:
+            logger.error(f"Failed to start algorithm: {selected_algo}")
             return False, True, "Failed to start", {"color": "white", "backgroundColor": COLORS['danger']}
 
     elif ctx == "btn-stop":
+        logger.info("Stopping current algorithm")
         algo_manager.stop_current()
+        logger.info("Algorithm stopped by user")
         return False, True, "Stopped", {"color": "white", "backgroundColor": COLORS['muted']}
 
     # Default state
     if algo_manager.is_running():
-        print("running")
+        logger.info("Algorithm started successfully")
 
         return True, False, "Running", {"color": "white", "backgroundColor": COLORS['success']}
     else:
-        print("stopped")
+        logger.info("Algorithm stopped")
         return False, True, "Stopped", {"color": "white", "backgroundColor": COLORS['muted']}
 
 
@@ -130,8 +179,11 @@ def update_plot(timer_clicks, plot_mode, show_arrows):
     df = algo_manager.get_current_data()
 
     if df is None or df.empty:
+        logger.debug("No position data available for visualization")
         no_data_div = html.Div([html.H5("No data available", style={"textAlign": "center", "color": COLORS['muted']})])
         return no_data_div, "0 m", "0:00:00", "No device", 0
+    
+    logger.debug(f"Updating plot with {len(df)} data points, mode: {plot_mode}, arrows: {show_arrows}")
 
     elapsed = datetime.now() - APP_START_TIME
     duration_str = str(elapsed).split('.')[0]
@@ -191,11 +243,11 @@ def update_plot(timer_clicks, plot_mode, show_arrows):
         # Add single direction arrow at current position (like Waze)
         if show_direction_arrows and len(df) >= 2:  # Reduce minimum points needed
             # Find current direction from recent movement
-            min_segment_distance = 0.05  # Much smaller minimum distance for testing
+            min_segment_distance = 0.05  # 5cm minimum for responsive arrow tracking
             current_heading = None
             
-            # Look backwards from the end to find ANY movement segment
-            for lookback in range(2, min(len(df), 15)):  # Check more points
+            # Look backwards from the end to find recent movement segment
+            for lookback in range(2, min(len(df), 8)):  # Check fewer, more recent points
                 start_idx = len(df) - lookback
                 end_idx = len(df) - 1
                 
@@ -209,48 +261,105 @@ def update_plot(timer_clicks, plot_mode, show_arrows):
                     # Calculate heading (0° = East, 90° = North, CCW)
                     heading_rad = np.arctan2(dy, dx)
                     current_heading = np.degrees(heading_rad)
+
                     break
             
             # Current position (always show this)
             current_x, current_y = df.iloc[-1]["X[m]"], df.iloc[-1]["Y[m]"]
             
             if current_heading is not None:
-                # Calculate arrow endpoint (small arrow pointing in direction of movement)
-                arrow_length = max(0.3, min(1.0, distance * 0.5))  # Dynamic arrow size
+                # Calculate arrow endpoint - adaptive size based on window
+                if ui.ARROW_ADAPTIVE:
+                    # Calculate adaptive arrow size based on current window size
+                    window_radius = ui.FOLLOW_WINDOW_SIZE
+                    arrow_length = window_radius * ui.ARROW_SCALE_FACTOR  # 20% of radius now!
+                    # Clamp to min/max sizes
+                    arrow_length = max(ui.ARROW_MIN_SIZE, min(arrow_length, ui.ARROW_MAX_SIZE))
+
+                    if log_config.DEBUG_ARROW_SIZING:
+                        logger.debug(f"Arrow adaptive sizing: window={window_radius}m, scale={ui.ARROW_SCALE_FACTOR}, arrow={arrow_length}m")
+                else:
+                    arrow_length = 2.0  # Fallback fixed size
+                
+                # Create arrow using LINE TRACES instead of annotations (more reliable!)
                 arrow_end_x = current_x + arrow_length * np.cos(np.radians(current_heading))
                 arrow_end_y = current_y + arrow_length * np.sin(np.radians(current_heading))
                 
-                # Add the navigation arrow
-                fig.add_annotation(
-                    x=arrow_end_x, y=arrow_end_y,
-                    ax=current_x, ay=current_y,
-                    xref='x', yref='y',
-                    axref='x', ayref='y',
-                    showarrow=True,
-                    arrowhead=2,
-                    arrowsize=2.5,
-                    arrowwidth=5,
-                    arrowcolor="#FF4444",
-                    text="",  # No text for clean look
-                )
+                # Main arrow line (configurable thickness)
+                fig.add_trace(go.Scatter(
+                    x=[current_x, arrow_end_x],
+                    y=[current_y, arrow_end_y],
+                    mode='lines',
+                    line=dict(color='#FF0000', width=ui.ARROW_WIDTH),  # Use config width
+                    showlegend=False,
+                    name="Arrow Line"
+                ))
+                
+                # Arrow head (triangle at the end) - configurable size
+                head_size = arrow_length * 0.4  # Head is 40% of arrow length for better visibility
+                head_angle1 = np.radians(current_heading + 140)  # Left side of head (wider angle)
+                head_angle2 = np.radians(current_heading - 140)  # Right side of head (wider angle)
+                
+                head_x1 = arrow_end_x + head_size * np.cos(head_angle1)
+                head_y1 = arrow_end_y + head_size * np.sin(head_angle1)
+                head_x2 = arrow_end_x + head_size * np.cos(head_angle2)
+                head_y2 = arrow_end_y + head_size * np.sin(head_angle2)
+                
+                # Arrow head triangle
+                fig.add_trace(go.Scatter(
+                    x=[head_x1, arrow_end_x, head_x2, head_x1],
+                    y=[head_y1, arrow_end_y, head_y2, head_y1],
+                    mode='lines',
+                    fill='toself',
+                    fillcolor='#FF0000',
+                    line=dict(color='#FF0000', width=max(1, ui.ARROW_WIDTH)),  # Head outline at least 1px
+                    showlegend=False,
+                    name="Arrow Head"
+                ))
             else:
                 # Show arrow pointing north if no movement detected
-                arrow_length = 0.5
+                if ui.ARROW_ADAPTIVE:
+                    # Calculate adaptive static arrow size (slightly smaller than movement arrow)
+                    window_radius = ui.FOLLOW_WINDOW_SIZE
+                    arrow_length = window_radius * ui.ARROW_SCALE_FACTOR * 0.8  # 80% of movement arrow
+                    # Clamp to min/max sizes
+                    arrow_length = max(ui.ARROW_MIN_SIZE, min(arrow_length, ui.ARROW_MAX_SIZE))
+                    if log_config.DEBUG_ARROW_SIZING:
+                        logger.debug(f"Static arrow adaptive sizing: window={window_radius}m, arrow={arrow_length}m")
+                else:
+                    arrow_length = 1.5  # Fallback fixed size
+                
+                # Static arrow pointing north (LINE TRACES approach)
                 arrow_end_x = current_x
                 arrow_end_y = current_y + arrow_length
                 
-                fig.add_annotation(
-                    x=arrow_end_x, y=arrow_end_y,
-                    ax=current_x, ay=current_y,
-                    xref='x', yref='y',
-                    axref='x', ayref='y',
-                    showarrow=True,
-                    arrowhead=2,
-                    arrowsize=2.5,
-                    arrowwidth=5,
-                    arrowcolor="#FFAA00",  # Orange for "no direction"
-                    text="",
-                )
+                # Main arrow line (configurable thickness orange)
+                fig.add_trace(go.Scatter(
+                    x=[current_x, arrow_end_x],
+                    y=[current_y, arrow_end_y],
+                    mode='lines',
+                    line=dict(color='#FF8800', width=ui.ARROW_WIDTH),  # Use config width
+                    showlegend=False,
+                    name="Static Arrow Line"
+                ))
+                
+                # Arrow head (triangle pointing north)
+                head_size = arrow_length * 0.3  # Head is 30% of arrow length
+                head_x1 = arrow_end_x - head_size * 0.5  # Left side of head
+                head_x2 = arrow_end_x + head_size * 0.5  # Right side of head
+                head_y1 = head_y2 = arrow_end_y - head_size  # Base of triangle
+                
+                # Arrow head triangle
+                fig.add_trace(go.Scatter(
+                    x=[head_x1, arrow_end_x, head_x2, head_x1],
+                    y=[head_y1, arrow_end_y, head_y2, head_y1],
+                    mode='lines',
+                    fill='toself',
+                    fillcolor='#FF8800',
+                    line=dict(color='#FF8800', width=max(1, ui.ARROW_WIDTH)),  # Head outline at least 1px
+                    showlegend=False,
+                    name="Static Arrow Head"
+                ))
             
             # Always add current position marker
             fig.add_trace(go.Scatter(
@@ -266,27 +375,54 @@ def update_plot(timer_clicks, plot_mode, show_arrows):
                 showlegend=False
             ))
 
+        # Auto-follow the current position (like GPS navigation) - from config
+        x_range, y_range = None, None
+        if len(df) > 1 and ui.AUTO_FOLLOW_ENABLED:
+            # Get current position
+            current_x, current_y = df.iloc[-1]["X[m]"], df.iloc[-1]["Y[m]"]
+            
+            # Use configurable follow window size - ALWAYS center perfectly on current position
+            follow_range = ui.FOLLOW_WINDOW_SIZE
+            
+            # FORCE perfect centering - no trail expansion interference
+            x_range = [current_x - follow_range, current_x + follow_range]
+            y_range = [current_y - follow_range, current_y + follow_range]
+            
+
+
         fig.update_layout(
-            title="Live IMU Position Tracking (2D)" + (" with Direction Arrows" if show_direction_arrows else ""),
+            title=None,  # Remove title to maximize centering
             xaxis=dict(
-                title="X[m]",
-                color="white",  # Axis title + tick labels
-                gridcolor="white",  # Grid lines
-                zerolinecolor="white",  # Zero line
-                scaleanchor="y",
-                scaleratio=1
-            ),
-            yaxis=dict(
-                title="Y[m]",
+                title="",  # Remove axis titles for cleaner look
                 color="white",
                 gridcolor="white",
-                zerolinecolor="white"
+                zerolinecolor="white",
+                scaleanchor="y",
+                scaleratio=1,
+                range=x_range,
+                fixedrange=False,
+                showgrid=True,
+                zeroline=True,
+                showticklabels=True
+            ),
+            yaxis=dict(
+                title="",  # Remove axis titles for cleaner look
+                color="white",
+                gridcolor="white",
+                zerolinecolor="white",
+                range=y_range,
+                fixedrange=False,
+                showgrid=True,
+                zeroline=True,
+                showticklabels=True
             ),
             showlegend=False,
-            height=900,
-            margin=dict(t=30, b=20, l=30, r=20),
+            # Use viewport-relative height instead of fixed pixels
+            height=None,  # Let autosize handle this
+            margin=dict(t=10, b=10, l=30, r=30),  # Minimal margins, slightly more for labels
             paper_bgcolor='rgba(0,0,0,0)',
-            plot_bgcolor='rgba(0,0,0,0)'
+            plot_bgcolor='rgba(0,0,0,0)',
+            autosize=True
         )
 
     # Create plot container using imported layout
@@ -296,7 +432,13 @@ def update_plot(timer_clicks, plot_mode, show_arrows):
             config={
                 "displayModeBar": True,
                 "scrollZoom": True,
-                "doubleClick": "autosize"
+                "doubleClick": "reset",  # Reset to auto-zoom bounds
+                "modeBarButtonsToRemove": ["pan2d", "select2d", "lasso2d"],
+                "displaylogo": False
+            },
+            style={
+                "height": "80vh",  # Use viewport height for responsive scaling
+                "width": "100%"    # Full width
             }
         ),
         html.P([
@@ -305,6 +447,14 @@ def update_plot(timer_clicks, plot_mode, show_arrows):
             f"Arrow: {algo_manager.current_arrow_heading:.1f}°" if algo_manager.current_arrow_heading else "Arrow: None"
         ], style={"textAlign": "center", "color": COLORS['muted'], "fontSize": "12px"})
     ])
+
+    # Calculate total trajectory distance
+    distance = 0.0
+    if len(df) > 1:
+        for i in range(1, len(df)):
+            dx = df.iloc[i]["X[m]"] - df.iloc[i-1]["X[m]"]
+            dy = df.iloc[i]["Y[m]"] - df.iloc[i-1]["Y[m]"]
+            distance += np.sqrt(dx**2 + dy**2)
 
     distance_int = int(distance)
     return plot_container, str(distance_int), duration_str, status_text, str(data_count)
@@ -323,7 +473,7 @@ def start_default_algorithm(selected_algo: str):
 # Cleanup and signal handling
 def cleanup():
     """Cleanup function called on exit"""
-    print("[UI] Cleaning up...")
+    logger.info("Cleaning up UI resources...")
     algo_manager.stop_current()
 
 import atexit
@@ -338,19 +488,21 @@ signal.signal(signal.SIGINT, signal_handler)
 signal.signal(signal.SIGTERM, signal_handler)
 
 if __name__ == "__main__":
-    print("[UI] Starting properly separated Air Navigator...")
-    print(f"[UI] Available algorithms: {algo_manager.get_available_algorithms()}")
+    logger.info("Starting Air Navigator UI...")
+    logger.info(f"Available algorithms: {algo_manager.get_available_algorithms()}")
+    logger.info(f"Default algorithm: {algorithms.DEFAULT_ALGORITHM}")
+    logger.info(f"UI running on port: 8055")
     
-    # Configure logging to reduce noise
-    if logging.DISABLE_DASH_LOGS or logging.DISABLE_WERKZEUG_LOGS:
+    # Configure logging to reduce noise (if config has these settings)
+    if hasattr(log_config, 'DISABLE_DASH_LOGS') and (getattr(log_config, 'DISABLE_DASH_LOGS', False) or getattr(log_config, 'DISABLE_WERKZEUG_LOGS', False)):
         import logging as python_logging
         
-        if logging.DISABLE_WERKZEUG_LOGS:
+        if getattr(log_config, 'DISABLE_WERKZEUG_LOGS', False):
             # Disable Flask/Werkzeug logs (including HTTP requests)
             werkzeug_logger = python_logging.getLogger('werkzeug')
             werkzeug_logger.setLevel(python_logging.ERROR)
             
-        if logging.DISABLE_DASH_LOGS:
+        if getattr(log_config, 'DISABLE_DASH_LOGS', False):
             # Disable Dash logs and Flask app errors for cleaner output
             dash_logger = python_logging.getLogger('dash')
             dash_logger.setLevel(python_logging.ERROR)

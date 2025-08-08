@@ -8,12 +8,16 @@ This folder contains the **real-time visualization interface** for live IMU data
 
 **Features**:
 - **Real-time algorithm execution** with live algorithm switching
-- **Live position tracking** and visualization (2D/3D)
+- **Live position tracking** and visualization (2D trajectory)
+- **Demo mode** with CSV playback simulation (no hardware required)
+- **Adaptive arrow visualization** that scales with zoom level
+- **Auto-follow camera** that tracks movement automatically
 - **Compass widget** with heading display and calibration
 - **Start/Stop controls** for data collection sessions
 - **Algorithm comparison** with side-by-side visualization
 - **Historical data viewing** ("Show Last Results" feature)
 - **CSV data export** with timestamped filenames
+- **Professional logging system** with configurable output levels
 - **Modern browser support** with zoom/pan capabilities
 
 **Usage**:
@@ -29,9 +33,11 @@ python UI/imu_visualizer.py
 **Best for**:
 - Live IMU data collection sessions
 - Real-time algorithm testing and development
+- **Demo and testing without hardware** (using CSV playback)
 - Active position tracking during experiments
 - Quick algorithm performance comparison
 - Interactive sensor calibration
+- **Algorithm development** with visual feedback
 
 ## 🏗️ Architecture Components
 
@@ -51,6 +57,35 @@ This UI is built with a modular architecture for maintainability:
 - **`templates/`** - Layout templates and styling utilities
 
 ---
+
+## 🎯 Demo Mode (New Feature)
+
+**Test the visualization without IMU hardware:**
+
+1. **Launch UI**: Run `python UI/imu_visualizer.py`
+2. **Select Demo**: Choose "Demo CSV Playback" from algorithm dropdown
+3. **Watch Playback**: See realistic trajectory playback with adaptive arrows
+4. **Experiment**: Try different zoom levels to see adaptive arrow scaling
+
+**Demo Features:**
+- **CSV file playback**: Real trajectory data from `demo_data/2025-08-05_13-34-11_RealTimeV2_positions.csv`
+- **Adaptive arrows**: Direction indicators that scale perfectly with zoom level
+- **Auto-follow mode**: Camera automatically centers on current position  
+- **Configurable visualization**: Adjust arrow size, follow window, trail length
+- **Professional logging**: Structured output with timestamp and log levels
+
+**Configuration (in `config/config.py`):**
+```python
+# Arrow visualization settings
+UI.ARROW_ADAPTIVE = True           # Enable adaptive sizing
+UI.ARROW_SCALE_FACTOR = 0.08       # Arrow size as % of window radius  
+UI.ARROW_WIDTH = 1                 # Line thickness (pixels)
+UI.FOLLOW_WINDOW_SIZE = 50.0       # Auto-follow window size (meters)
+
+# Logging settings  
+Logging.LOG_LEVEL = "INFO"         # INFO, DEBUG, WARNING, ERROR
+Logging.DEBUG_ARROW_SIZING = False # Show arrow calculations
+```
 
 ## 📊 Typical Real-time Workflow
 

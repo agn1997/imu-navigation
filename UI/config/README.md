@@ -114,6 +114,89 @@ needle_color = compass.NEEDLE_COLOR    # "#dc3545" (red)
 enable_cal = compass.ENABLE_NORTH_CALIBRATION  # True
 ```
 
+### **7. Demo Mode Configuration (`DemoMode`)**
+```python
+from config import demo_mode
+
+# Demo mode settings
+enabled = demo_mode.ENABLED                     # True - enable demo mode
+csv_path = demo_mode.DEMO_CSV_PATH             # Path to demo trajectory CSV (demo_data/)
+speed = demo_mode.PLAYBACK_SPEED_MULTIPLIER    # 1.0 = real-time, 2.0 = 2x speed
+loop = demo_mode.LOOP_TRAJECTORY               # True - loop when trajectory ends
+interval = demo_mode.UPDATE_INTERVAL_MS        # 100ms update frequency
+
+# Demo file requirements
+required_cols = demo_mode.REQUIRED_COLUMNS     # ['Time from start[s]', 'X[m]', 'Y[m]', 'Z[m]']
+max_size = demo_mode.MAX_DEMO_FILE_SIZE_MB     # 50 MB file size limit
+```
+
+**Demo Mode Features:**
+- 🎬 **No device required** - simulate live trajectory from CSV data  
+- ⚡ **Configurable speed** - play at different speeds (0.5x to 5x)
+- 🔄 **Loop mode** - restart trajectory when it ends
+- 📊 **Same UI** - works with existing visualization and features
+- 🎯 **Perfect for demos** - presentations, testing, development
+- 📁 **Real trajectory data** - uses actual IMU recordings from `demo_data/` folder
+
+### **8. Logging Configuration (`Logging`)** ✨ **NEW**
+```python
+from config import logging
+
+# Log levels and output
+log_level = logging.LOG_LEVEL                  # "INFO" - DEBUG, INFO, WARNING, ERROR, CRITICAL
+log_format = logging.LOG_FORMAT                # Timestamp, level, logger name, message
+console = logging.ENABLE_CONSOLE_LOGGING       # True - show logs in console
+file_logging = logging.ENABLE_FILE_LOGGING     # False - save logs to file
+
+# File logging settings (when enabled)
+log_file = logging.LOG_FILE_PATH               # "logs/air_navigator.log"
+max_size = logging.MAX_LOG_SIZE_MB             # 10 MB per log file
+backups = logging.LOG_BACKUP_COUNT             # 5 backup files to keep
+
+# Debug settings
+debug_arrows = logging.DEBUG_ARROW_SIZING      # False - show arrow size calculations
+```
+
+**Logging Features:**
+- 📝 **Structured output** - Professional timestamp, level, and component identification
+- 🔧 **Configurable levels** - Control verbosity from DEBUG to CRITICAL
+- 💾 **File logging** - Optional rotating log files with size limits
+- 🎯 **Debug controls** - Toggle specific debug output (arrow sizing, etc.)
+- 🖥️ **Console output** - Clean formatted logs during development
+- 🔄 **Rotating files** - Automatic log rotation to prevent disk space issues
+
+**Example Log Output:**
+```
+2025-08-08 20:30:15 [INFO] air_navigator_ui: Starting Air Navigator UI...
+2025-08-08 20:30:15 [INFO] air_navigator_ui: Available algorithms: ['real_time', ...]
+2025-08-08 20:30:15 [DEBUG] air_navigator_ui: Arrow adaptive sizing: window=50.0m, arrow=4.0m
+```
+
+### **9. UI Visualization Settings** ✨ **NEW**
+```python
+from config import ui
+
+# Adaptive arrow configuration
+adaptive_arrows = ui.ARROW_ADAPTIVE            # True - enable adaptive arrow sizing
+scale_factor = ui.ARROW_SCALE_FACTOR           # 0.08 - arrow size as % of window radius
+min_size = ui.ARROW_MIN_SIZE                   # 0.5 - minimum arrow size (meters)  
+max_size = ui.ARROW_MAX_SIZE                   # 10.0 - maximum arrow size (meters)
+arrow_width = ui.ARROW_WIDTH                   # 1 - line thickness (pixels)
+
+# Auto-follow camera settings
+auto_follow = ui.AUTO_FOLLOW_ENABLED           # True - camera follows movement
+window_size = ui.FOLLOW_WINDOW_SIZE            # 50.0 - view window size (meters)
+trail_points = ui.TRAIL_POINTS_COUNT           # 150 - number of trail points to show
+trail_padding = ui.TRAIL_PADDING               # 3.0 - padding around trail (meters)
+```
+
+**Visualization Features:**
+- 🎯 **Adaptive arrows** - Direction indicators that scale perfectly with zoom level
+- 📹 **Auto-follow camera** - Automatically centers on current position
+- 🎨 **Configurable appearance** - Customize arrow size, color, and thickness
+- 📏 **Smart scaling** - Arrows remain visible and proportional at any zoom level
+- 🔄 **Trail visualization** - Configurable trail length and appearance
+
 ## 🚀 Usage Examples
 
 ### **Basic Import and Usage**
@@ -173,6 +256,34 @@ if validate_and_setup():
 else:
     print("❌ Configuration has issues")
     # Handle errors
+```
+
+### **Demo Mode Setup**
+```python
+from config import demo_mode, DemoMode
+
+# Quick demo mode setup
+if demo_mode.ENABLED:
+    print(f"🎬 Demo mode ready with CSV: {demo_mode.DEMO_CSV_PATH}")
+    print(f"⚡ Playback speed: {demo_mode.PLAYBACK_SPEED_MULTIPLIER}x")
+    print(f"🔄 Loop mode: {demo_mode.LOOP_TRAJECTORY}")
+
+# Customize demo settings
+demo_mode.PLAYBACK_SPEED_MULTIPLIER = 2.0  # Double speed
+demo_mode.LOOP_TRAJECTORY = False          # Play once only
+demo_mode.UPDATE_INTERVAL_MS = 50          # Faster updates (50ms)
+
+# Create custom demo CSV path
+import pathlib
+demo_mode.DEMO_CSV_PATH = pathlib.Path("demo_data/my_custom_trajectory.csv")
+
+# Start demo mode through algorithm manager
+from algorithm_manager import AlgorithmManager
+manager = AlgorithmManager()
+if manager.start_algorithm("demo_mode"):
+    print("🎬 Demo mode started successfully!")
+else:
+    print("❌ Failed to start demo mode")
 ```
 
 ## 🔧 Customization Guide

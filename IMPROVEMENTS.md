@@ -49,14 +49,60 @@ This document tracks the major changes applied to the original prototype (`real_
 
 ---
 
-## 5. Remaining Work (Future Ideas)
+## 5. Demo Mode & Advanced Visualization ✨ **NEW**
 
-1. **Always-open CSV handle** – Keep file open with line buffering and periodic flush; enables simultaneous readers and reduces I/O overhead.
-2. **Threaded worker** – Off-load integration to a `ThreadPoolExecutor` to further decouple SDK callback latency.
-3. **Unit tests** – Cover critical maths (`calc_position`, drift correction) to avoid regressions.
-4. **CLI interface** – Use `argparse` for sensor selection, thresholds, output path, etc.
-5. **Live visualisation** – Optional WebSocket / Matplotlib streaming to monitor position in real time.
+| ID | Feature | Description | Benefit |
+|----|---------|-------------|---------|
+| **5.1** | **Demo CSV Playback** | Added `demo_csv_playback` algorithm that simulates live IMU data by reading from CSV files with time synchronization. | Enables testing and demos without hardware; perfect for presentations and development. |
+| **5.2** | **Adaptive Arrow Visualization** | Implemented line-based arrows that scale with zoom level using configurable percentage of window radius. | Arrows remain visible and proportional at any zoom level; solves "red dot" problem with Plotly annotations. |
+| **5.3** | **Auto-Follow Camera** | Added configurable auto-follow mode that automatically centers the view on current position with customizable window size. | GPS-like navigation experience; keeps current position always visible during playback. |
+| **5.4** | **Professional Logging System** | Replaced print statements with structured logging using Python's logging module with configurable levels and file output. | Clean, professional output with timestamps, log levels, and optional file logging with rotation. |
+| **5.5** | **Line-Based Arrow Rendering** | Replaced unreliable Plotly annotations with `go.Scatter` line traces and filled triangles for arrow heads. | Consistent, reliable arrow rendering across all zoom levels and browsers. |
+| **5.6** | **Configurable Visualization** | Added comprehensive configuration for arrow size, trail length, window size, and debugging features. | Easy customization without code changes; supports different use cases and preferences. |
+
+### **5.1 Demo Mode Implementation Details**
+- **CSV Synchronization**: Real-time playback with timestamp matching
+- **Thread-Safe Playback**: Background thread handles CSV reading and timing
+- **Configurable Speed**: Supports different playback speeds (0.5x to 5x)
+- **Data Normalization**: Automatically adjusts CSV timestamps to start from 0
+- **Memory Efficient**: Streams data without loading entire file into memory
+
+### **5.2 Adaptive Arrow System**
+- **Smart Scaling**: `arrow_length = window_radius × scale_factor`
+- **Configurable Bounds**: Min/max size limits prevent invisible or overwhelming arrows
+- **Real-time Adaptation**: Arrows resize automatically as user zooms
+- **Direction Calculation**: Uses recent trajectory points with configurable lookback distance
+
+### **5.3 Line-Based Rendering**
+- **Arrow Body**: `go.Scatter` with configurable line width and color
+- **Arrow Head**: Filled triangle using `fill='toself'` for solid appearance  
+- **Performance**: Reliable rendering without Plotly annotation issues
+- **Customization**: Configurable head size, line thickness, and colors
 
 ---
 
-*Last updated: 2025-08-03*
+## 6. Configuration System Enhancements ✨ **NEW**
+
+| ID | Improvement | Details |
+|----|-------------|---------|
+| **6.1** | **Centralized Logging Config** | Added `Logging` class with log levels, file output, rotation settings, and debug controls. |
+| **6.2** | **UI Visualization Settings** | Added comprehensive arrow, auto-follow, and trail configuration options. |
+| **6.3** | **Debug Controls** | Granular debug settings (arrow sizing, data flow) that can be toggled independently. |
+| **6.4** | **Professional Output** | Structured log format: `timestamp [level] component: message` for easy parsing. |
+
+---
+
+## 7. Remaining Work (Future Ideas)
+
+1. **Always-open CSV handle** – Keep file open with line buffering and periodic flush; enables simultaneous readers and reduces I/O overhead.
+2. **Threaded worker** – Off-load integration to a `ThreadPoolExecutor` to further decouple SDK callback latency.
+3. **Unit tests** – Cover critical maths (`calc_position`, drift correction) and new demo mode to avoid regressions.
+4. **CLI interface** – Use `argparse` for sensor selection, thresholds, output path, etc.
+5. ~~**Live visualisation**~~ ✅ **COMPLETED** – Implemented with adaptive arrows and auto-follow camera.
+6. **Multiple Demo Files** – Support for multiple demo trajectories with selection dropdown.
+7. **Arrow Animation** – Smooth arrow transitions and trail animations for enhanced visual appeal.
+8. **Export Demo Features** – Save current visualization settings as shareable configuration presets.
+
+---
+
+*Last updated: 2025-08-08 – Added Demo Mode, Adaptive Arrows, and Professional Logging*

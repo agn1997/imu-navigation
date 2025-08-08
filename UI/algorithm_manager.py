@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 
 # Import configuration
-from config import CONFIG, algorithms, paths, device, data_processing, logging
+from config import CONFIG, algorithms, paths, device, data_processing, logging, DemoMode
 
 # Add device_listener to path using configuration
 sys.path.append(str(paths.DEVICE_LISTENER_DIR))
@@ -27,7 +27,9 @@ class AlgorithmRunner:
         self.module = None
         self.running = False
         self.csv_file_path = None
-        self.position_data = deque(maxlen=algorithms.MAX_LIVE_DATA_POINTS)  # Recent positions for live plotting
+        # Set up position data deque - None means unlimited, int means limited
+        max_points = algorithms.MAX_LIVE_DATA_POINTS
+        self.position_data = deque(maxlen=max_points)  # Recent positions for live plotting
         
     def start(self):
         """Start the algorithm"""
@@ -37,43 +39,66 @@ class AlgorithmRunner:
         print(f"[{self.name}] Starting algorithm...")
         
         try:
-            # Import the algorithm module with signal handling patch
-            import signal as signal_module
-            import importlib
-            original_signal = signal_module.signal
-            
-            # Temporarily replace signal.signal to prevent errors
-            def dummy_signal(sig, handler):
-                pass
+            # Skip module import for CSV playback mode
+            if self.name != "demo_csv_playback":
+                # Import the algorithm module with signal handling patch
+                import signal as signal_module
+                import importlib
+                original_signal = signal_module.signal
                 
-            signal_module.signal = dummy_signal
-            
-            try:
-                # Import and reload the algorithm module to ensure fresh state
-                if self.module_name in sys.modules:
-                    self.module = sys.modules[self.module_name]
-                    importlib.reload(self.module)
-                else:
-                    self.module = __import__(self.module_name)
-            finally:
-                # Restore original signal function
-                signal_module.signal = original_signal
+                # Temporarily replace signal.signal to prevent errors
+                def dummy_signal(sig, handler):
+                    pass
+                    
+                signal_module.signal = dummy_signal
+                
+                try:
+                    # Import and reload the algorithm module to ensure fresh state
+                    # Skip reload for demo_algorithm to preserve running state
+                    if self.module_name in sys.modules:
+                        self.module = sys.modules[self.module_name]
+                        if self.module_name != "demo_algorithm":
+                            importlib.reload(self.module)
+                    else:
+                        self.module = __import__(self.module_name)
+                finally:
+                    # Restore original signal function
+                    signal_module.signal = original_signal
+            else:
+                # CSV playback mode doesn't need a module
+                self.module = None
             
             # Setup output directory from configuration
             output_dir = paths.IMU_POSITIONS_DIR
             output_dir.mkdir(exist_ok=True)
             
-            # Initialize algorithm state
-            self._initialize_algorithm_state()
+            # Setup CSV output path for all modes
+            timestamp = datetime.now().strftime(algorithms.CSV_TIMESTAMP_FORMAT)
+            filename = algorithms.CSV_FILENAME_PATTERN.format(algorithm=self.name, timestamp=timestamp)
+            self.csv_file_path = paths.IMU_POSITIONS_DIR / filename
             
-            # Connect to device and start recording
-            if self._connect_and_start():
-                self.running = True
-                print(f"[{self.name}] Algorithm started successfully")
-                return True
+            # Initialize algorithm state (skip for CSV playback mode)
+            if self.name != "demo_csv_playback":
+                self._initialize_algorithm_state()
+            
+            # Start the algorithm
+            if self.name == "demo_csv_playback":
+                # Simple CSV playback mode 
+                if self._start_csv_playback():
+                    print(f"[{self.name}] CSV playback started successfully")
+                    return True
+                else:
+                    print(f"[{self.name}] Failed to start CSV playback")
+                    return False
             else:
-                print(f"[{self.name}] Failed to connect to device")
-                return False
+                # Regular algorithms need device connection
+                if self._connect_and_start():
+                    self.running = True
+                    print(f"[{self.name}] Algorithm started successfully")
+                    return True
+                else:
+                    print(f"[{self.name}] Failed to connect to device")
+                    return False
                 
         except Exception as e:
             print(f"[{self.name}] Error starting algorithm: {e}")
@@ -89,13 +114,18 @@ class AlgorithmRunner:
         print(f"[{self.name}] Stopping algorithm...")
         self.running = False
         
-        # Close connection if it exists
-        if self.module and hasattr(self.module, 'current_connection') and self.module.current_connection:
-            try:
-                self.module.current_connection.close()
-                self.module.current_connection = None
-            except:
-                pass
+        # Handle different algorithm types
+        if self.name == "demo_csv_playback":
+            # Stop CSV playback mode - just set running flag
+            pass
+        else:
+            # Close connection for real algorithms
+            if self.module and hasattr(self.module, 'current_connection') and self.module.current_connection:
+                try:
+                    self.module.current_connection.close()
+                    self.module.current_connection = None
+                except:
+                    pass
         
         print(f"[{self.name}] Algorithm stopped")
     
@@ -146,11 +176,11 @@ class AlgorithmRunner:
             self.module.rest_queue = deque(maxlen=default_queues.get("rest_queue", 120))  # From new_alg
             self.module.main_queue = deque(maxlen=default_queues.get("main_queue", 2000))
             self.module.position_queue = deque(maxlen=default_queues.get("position_queue", 400))
+        elif self.name == "demo_csv_playback":
+            # Simple CSV playback mode - no complex queues needed
+            pass
         
-        # Setup CSV output using configuration
-        timestamp = datetime.now().strftime(algorithms.CSV_TIMESTAMP_FORMAT)
-        filename = algorithms.CSV_FILENAME_PATTERN.format(algorithm=self.name, timestamp=timestamp)
-        self.csv_file_path = paths.IMU_POSITIONS_DIR / filename
+        # Setup CSV output for algorithm module
         self.module.file_path = str(self.csv_file_path)
         self.module.write_headline_to_csv(self.module.file_path, algorithms.CSV_HEADERS)
         
@@ -210,6 +240,134 @@ class AlgorithmRunner:
             print(f"[{self.name}] Error connecting to device: {e}")
             return False
     
+    def _start_csv_playback(self):
+        """Start simple CSV playback mode"""
+        try:
+            # Use the configured demo CSV path
+            demo_csv_path = "/Users/lidorvol/PycharmProjects/air-navigator/demo_data/2025-08-05_13-34-11_RealTimeV2_positions.csv"
+            
+            if not os.path.exists(demo_csv_path):
+                print(f"[{self.name}] Demo CSV file not found: {demo_csv_path}")
+                return False
+            
+            print(f"[{self.name}] Starting CSV playback from: {demo_csv_path}")
+            
+            # Store the demo CSV path for playback
+            self.demo_csv_path = demo_csv_path
+            self.playback_start_time = time.time()
+            self.playback_index = 0
+            
+            # Load the CSV data
+            self.demo_data = pd.read_csv(demo_csv_path)
+            print(f"[{self.name}] Loaded {len(self.demo_data)} data points")
+            
+            # Set running to True BEFORE starting the thread
+            self.running = True
+            
+            # Start the playback thread
+            self._start_playback_thread()
+            return True
+                
+        except Exception as e:
+            print(f"[{self.name}] Error starting CSV playback: {e}")
+            import traceback
+            traceback.print_exc()
+            return False
+    
+    def _start_playback_thread(self):
+        """Start simple CSV playback thread"""
+        def playback_worker():
+            print(f"[{self.name}] Starting CSV playback thread...")
+            print(f"[{self.name}] self.running = {self.running}")
+            print(f"[{self.name}] Data points available: {len(self.demo_data)}")
+            
+            # Get the time column and normalize to start from 0
+            time_column = self.demo_data['Time from start[s]']
+            first_timestamp = time_column.iloc[0]
+            print(f"[{self.name}] First timestamp: {first_timestamp}")
+            
+            while self.running and self.playback_index < len(self.demo_data):
+                try:
+                    # Calculate elapsed time
+                    current_time = time.time()
+                    elapsed_time = current_time - self.playback_start_time
+                    
+                    # Find current position in trajectory
+                    # Convert elapsed real time to trajectory time
+                    target_time = elapsed_time + first_timestamp
+                    
+                    # Advance playback index if needed
+                    while (self.playback_index < len(self.demo_data) - 1 and 
+                           time_column.iloc[self.playback_index] < target_time):
+                        self.playback_index += 1
+                    
+                    # Get current data point
+                    row = self.demo_data.iloc[self.playback_index]
+                    
+                    # Create progressive CSV output by writing up to current point
+                    output_data = self.demo_data.iloc[:self.playback_index + 1].copy()
+                    
+                    # Normalize timestamps to start from 0
+                    output_data['Time from start[s]'] = output_data['Time from start[s]'] - first_timestamp
+                    
+                    # Write to output CSV (overwrites each time with progressive data)
+                    output_data.to_csv(self.csv_file_path, index=False)
+                    
+                    # Update position data for UI
+                    self._update_position_data_from_memory()
+                    
+                    time.sleep(0.1)  # Update every 100ms
+                    
+                except Exception as e:
+                    print(f"[{self.name}] Playback error: {e}")
+                    import traceback
+                    traceback.print_exc()
+                    break
+            
+            # Loop if reached end
+            if self.running and self.playback_index >= len(self.demo_data) - 1:
+                print(f"[{self.name}] Trajectory complete, looping...")
+                self.playback_index = 0
+                self.playback_start_time = time.time()
+                # Restart the thread
+                threading.Thread(target=playback_worker, daemon=True).start()
+            else:
+                print(f"[{self.name}] Playback thread finished")
+        
+        threading.Thread(target=playback_worker, daemon=True).start()
+    
+    def _update_position_data_from_memory(self):
+        """Update position data from in-memory demo data (for CSV playback mode)"""
+        if not hasattr(self, 'demo_data') or self.playback_index == 0:
+            return
+            
+        try:
+            # Clear old data and load current progressive data
+            self.position_data.clear()
+            
+            # Get data up to current playback index
+            current_data = self.demo_data.iloc[:self.playback_index + 1].copy()
+            
+            # Normalize timestamps
+            time_column = self.demo_data['Time from start[s]']
+            first_timestamp = time_column.iloc[0]
+            current_data['Time from start[s]'] = current_data['Time from start[s]'] - first_timestamp
+            
+            # Add data to deque for plotting
+            max_points = algorithms.MAX_LIVE_DATA_POINTS
+            data_to_use = current_data if max_points is None else current_data.tail(max_points)
+            
+            for _, row in data_to_use.iterrows():
+                self.position_data.append([
+                    row['Time from start[s]'],
+                    row['X[m]'],
+                    row['Y[m]'],
+                    row['Z[m]']
+                ])
+                
+        except Exception as e:
+            print(f"[{self.name}] Error updating position data: {e}")
+    
     def _update_position_data(self):
         """Read latest data from CSV file and update position_data"""
         if not self.csv_file_path or not self.csv_file_path.exists():
@@ -224,7 +382,10 @@ class AlgorithmRunner:
                 self.position_data.clear()
                 
                 # Add data to deque (keep recent data for plotting)
-                for _, row in df.tail(1000).iterrows():
+                # Use all data if unlimited, or limit if specified
+                max_points = algorithms.MAX_LIVE_DATA_POINTS
+                df_to_use = df if max_points is None else df.tail(max_points)
+                for _, row in df_to_use.iterrows():
                     self.position_data.append([
                         row['Time from start[s]'],
                         row['X[m]'],
@@ -379,10 +540,10 @@ class AlgorithmManager:
             return None
         
         # Use the same logic as the arrow to get current direction  
-        min_segment_distance = 0.05  # Much smaller minimum distance
+        min_segment_distance = 0.05  # 5cm minimum for responsive arrow tracking
         
-        # Look backwards from the end to find ANY movement segment
-        for lookback in range(2, min(len(df), 15)):  # Check more points
+        # Look backwards from the end to find recent movement segment  
+        for lookback in range(2, min(len(df), 8)):  # Check fewer, more recent points
             start_idx = len(df) - lookback
             end_idx = len(df) - 1
             

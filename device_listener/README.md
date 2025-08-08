@@ -27,6 +27,13 @@ This directory contains the core IMU processing algorithms for real-time positio
 - **Status**: Development/testing version
 - **Usage**: Algorithm research and performance comparison
 
+### **`demo_csv_playback`** - Demo Algorithm ✨ **NEW**
+- **Purpose**: CSV file playback simulation (no hardware required)
+- **Data Source**: Pre-recorded trajectory from `demo_data/2025-08-05_13-34-11_RealTimeV2_positions.csv`
+- **Features**: Real-time playback with timestamp synchronization
+- **Best for**: Demos, testing, development without IMU hardware
+- **Integration**: Available in UI dropdown, perfect for presentations
+
 ## 🏗️ Common Architecture
 
 All algorithms share a common structure for consistency and maintainability:
@@ -74,13 +81,15 @@ python device_listener/real_time.py
 python device_listener/real_time_new_alg.py
 python device_listener/real_time_v2.py
 python device_listener/real_time_v3.py
+
+# Note: demo_csv_playback is only available through the UI
 ```
 
 ### **Via Real-time UI**
 ```bash
 # Interactive algorithm selection
 python UI/imu_visualizer.py
-# → Select algorithm from dropdown
+# → Select algorithm from dropdown (includes demo_csv_playback for hardware-free testing)
 ```
 
 ### **Offline Processing**  
@@ -115,6 +124,7 @@ Time from start[s],X[m],Y[m],Z[m]
 | **real_time_new_alg** | 6.25 m/s² | 1.0 m/s² | 80 samples | Graduated response |
 | **real_time_v2** | *Varies* | *Varies* | *Varies* | Experimental |
 | **real_time_v3** | *Varies* | *Varies* | *Varies* | Experimental |
+| **demo_csv_playback** | N/A | N/A | N/A | CSV playback (no motion detection) |
 
 ### **Performance Optimizations**
 - **Squared magnitude comparisons** (avoids sqrt operations)
@@ -190,6 +200,7 @@ python offline_ui/offline_visualizer.py
 | **Basic position tracking** | `real_time.py` | Simple, reliable, minimal false positives |
 | **Improved accuracy** | `real_time_new_alg.py` | Better motion detection, more granular tracking |
 | **Research/Development** | `real_time_v2.py`, `real_time_v3.py` | Experimental features, algorithm testing |
+| **Demo/Testing** | `demo_csv_playback` | No hardware required, perfect for presentations |
 | **Algorithm comparison** | All algorithms | Use offline processor for side-by-side analysis |
 
 ---
