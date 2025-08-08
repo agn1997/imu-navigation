@@ -525,8 +525,87 @@ signal.signal(signal.SIGINT, signal_handler)
 signal.signal(signal.SIGTERM, signal_handler)
 
 # Map Preview Helper Functions
+_map_image_cache = None  # Global cache for the map image
+_map_geotiff_bounds = None  # Global cache for GeoTIFF bounds
+
+def extract_geotiff_bounds(image_path):
+    """Extract UTM bounds from GeoTIFF file"""
+    global _map_geotiff_bounds
+    
+    # Return cached bounds if available
+    if _map_geotiff_bounds is not None:
+        return _map_geotiff_bounds
+    
+    try:
+        try:
+            import rasterio
+            from rasterio.warp import transform_bounds
+            from pyproj import Transformer
+        except ImportError:
+            logger.warning("rasterio not available, cannot extract GeoTIFF bounds")
+            return None
+        
+        with rasterio.open(image_path) as src:
+            # Get image bounds in the file's CRS
+            bounds = src.bounds
+            crs = src.crs
+            img_size = (src.width, src.height)
+            
+            logger.info(f"GeoTIFF bounds: {bounds}, CRS: {crs}, Size: {img_size}")
+            
+            # Store in cache
+            _map_geotiff_bounds = {
+                'bounds': bounds,  # (left, bottom, right, top)
+                'img_size': img_size,  # (width, height)
+                'crs': crs
+            }
+            
+            return _map_geotiff_bounds
+            
+    except Exception as e:
+        logger.error(f"Error extracting GeoTIFF bounds: {e}")
+        return None
+
+def utm_to_pixel_coordinates(utm_x, utm_y, geotiff_info, img_size):
+    """Convert UTM coordinates to pixel coordinates"""
+    if not geotiff_info or 'bounds' not in geotiff_info:
+        return None, None
+    
+    bounds = geotiff_info['bounds']  # (left, bottom, right, top)
+    original_img_size = geotiff_info['img_size']  # (width, height)
+    
+    # Calculate UTM to pixel conversion
+    utm_width = bounds[2] - bounds[0]  # right - left
+    utm_height = bounds[3] - bounds[1]  # top - bottom
+    
+    x_scale = utm_width / original_img_size[0]
+    y_scale = utm_height / original_img_size[1]
+    
+    # Convert UTM to original image coordinates
+    orig_x = (utm_x - bounds[0]) / x_scale
+    orig_y = (bounds[3] - utm_y) / y_scale  # Flip Y (image Y=0 is top, UTM Y increases north)
+    
+    # Scale to current image size if resized
+    if img_size != original_img_size:
+        scale_x = img_size[0] / original_img_size[0]
+        scale_y = img_size[1] / original_img_size[1]
+        
+        pixel_x = orig_x * scale_x
+        pixel_y = orig_y * scale_y
+    else:
+        pixel_x = orig_x
+        pixel_y = orig_y
+    
+    return pixel_x, pixel_y
+
 def load_map_preview_image():
-    """Load GeoTIFF image for map preview with resizing"""
+    """Load GeoTIFF image for map preview with resizing (cached)"""
+    global _map_image_cache
+    
+    # Return cached image if available
+    if _map_image_cache is not None:
+        return _map_image_cache
+    
     try:
         if not map_preview.MAP_IMAGE_PATH.exists():
             logger.warning(f"Map image file not found: {map_preview.MAP_IMAGE_PATH}")
@@ -568,7 +647,11 @@ def load_map_preview_image():
         img_str = base64.b64encode(buffer.getvalue()).decode()
         
         logger.info(f"Map image processed successfully: {img.size}")
-        return f"data:image/png;base64,{img_str}", img.size
+        
+        # Cache the result
+        result = f"data:image/png;base64,{img_str}", img.size
+        _map_image_cache = result
+        return result
         
     except Exception as e:
         logger.error(f"Error loading map image: {e}")
@@ -580,6 +663,9 @@ def create_map_preview():
         map_image, img_size = load_map_preview_image()
         if map_image is None:
             return html.Div("No map image available", style={"color": "#ccc", "textAlign": "center"})
+        
+        # Extract GeoTIFF bounds for coordinate conversion
+        geotiff_info = extract_geotiff_bounds(map_preview.MAP_IMAGE_PATH)
         
         # Create figure with satellite image background
         fig = go.Figure()
@@ -598,15 +684,35 @@ def create_map_preview():
             )
         )
         
-        # For now, place points A and B at relative positions on the image
-        # These will be converted to proper UTM coordinates later
+        # Convert UTM coordinates to pixel coordinates
         img_width, img_height = img_size
         
-        # Place points at relative positions (you can adjust these)
-        point_a_x = img_width * 0.3   # 30% from left
-        point_a_y = img_height * 0.3  # 30% from top
-        point_b_x = img_width * 0.7   # 70% from left  
-        point_b_y = img_height * 0.7  # 70% from top
+        if geotiff_info:
+            # Convert MAP_POINT_A UTM coordinates to pixel coordinates
+            point_a_x, point_a_y = utm_to_pixel_coordinates(
+                map_preview.MAP_POINT_A['x'], 
+                map_preview.MAP_POINT_A['y'], 
+                geotiff_info, 
+                img_size
+            )
+            
+            # Convert MAP_POINT_B UTM coordinates to pixel coordinates
+            point_b_x, point_b_y = utm_to_pixel_coordinates(
+                map_preview.MAP_POINT_B['x'], 
+                map_preview.MAP_POINT_B['y'], 
+                geotiff_info, 
+                img_size
+            )
+            
+            logger.info(f"Point A UTM ({map_preview.MAP_POINT_A['x']}, {map_preview.MAP_POINT_A['y']}) -> Pixel ({point_a_x:.1f}, {point_a_y:.1f})")
+            logger.info(f"Point B UTM ({map_preview.MAP_POINT_B['x']}, {map_preview.MAP_POINT_B['y']}) -> Pixel ({point_b_x:.1f}, {point_b_y:.1f})")
+        else:
+            # Fallback to relative positions if GeoTIFF bounds can't be extracted
+            logger.warning("Could not extract GeoTIFF bounds, using fallback positions")
+            point_a_x = img_width * 0.3   # 30% from left
+            point_a_y = img_height * 0.3  # 30% from top
+            point_b_x = img_width * 0.7   # 70% from left  
+            point_b_y = img_height * 0.7  # 70% from top
         
         # Add reference points A and B
         fig.add_trace(go.Scatter(
@@ -668,11 +774,10 @@ def create_map_preview():
 # Map Preview Callback
 @callback(
     Output("map-preview-container", "children"),
-    Input("timer", "n_intervals"),
-    prevent_initial_call=False
+    Input("map-preview-container", "id")  # Trigger only once on component creation
 )
-def update_map_preview(n_intervals):
-    """Update map preview (static for now)"""
+def update_map_preview(_):
+    """Load the map preview panel with GeoTIFF image and reference points (once at startup)"""
     return create_map_preview()
 
 # Pin Point Calibration Callback
