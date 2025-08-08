@@ -8,6 +8,7 @@ Modify these values to customize the behavior of the Air Navigator UI system.
 
 import os
 from pathlib import Path
+import pathlib
 from typing import Dict, List, Any
 
 # ============================================================================
@@ -407,6 +408,40 @@ logging = Logging()
 advanced = Advanced()
 validator = ConfigValidator()
 
+# ============================================================================
+# MAP PREVIEW CONFIGURATION
+# ============================================================================
+
+class MapPreview:
+    """Map preview configuration for the UI panel"""
+    
+    # Map file path (GeoTIFF satellite image for preview)
+    MAP_IMAGE_PATH = pathlib.Path("demo_data/Cinema_City_Glilot_Parking_Lot.tif")
+    
+    # Reference points on the map (UTM coordinates)
+    MAP_POINT_A = {
+        'x': 670261.6,
+        'y': 3558248.8,
+        'label': 'Point A'
+    }
+    
+    MAP_POINT_B = {
+        'x': 670242.6, 
+        'y': 3558259.8,
+        'label': 'Point B'
+    }
+    
+    # Map display settings
+    MAP_PREVIEW_WIDTH = 200      # Width in pixels for preview
+    MAP_PREVIEW_HEIGHT = 150     # Height in pixels for preview
+    POINT_MARKER_SIZE = 8        # Size of reference point markers
+    TRAJECTORY_COLOR = "#007bff" # Color for trajectory line
+    POINT_A_COLOR = "#28a745"    # Green for Point A
+    POINT_B_COLOR = "#dc3545"    # Red for Point B
+
+# Singleton instance
+map_preview = MapPreview()
+
 # Quick configuration access
 CONFIG = {
     'paths': paths,
@@ -417,7 +452,8 @@ CONFIG = {
     'compass': compass,
     'logging': logging,
     'advanced': advanced,
-    'validator': validator
+    'validator': validator,
+    'map_preview': map_preview
 }
 
 # ============================================================================

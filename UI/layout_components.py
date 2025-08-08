@@ -42,6 +42,11 @@ def create_main_layout(algo_options: List[Dict[str, Any]]):
                 html.Div([
                     html.Small("Distance: ", style={"color": "#ccc", "fontSize": "12px"}),
                     html.Span(id="Distance-data", style={"color": "white", "fontSize": "16px", "fontWeight": "bold"})
+                ], style={"marginBottom": "4px"}),
+                
+                html.Div([
+                    html.Small("Duration: ", style={"color": "#ccc", "fontSize": "12px"}),
+                    html.Span(id="Duration-data", style={"color": "white", "fontSize": "16px", "fontWeight": "bold"})
                 ], style={"marginBottom": "8px"}),
                 
                 html.Button("📍 Pin Point A", 
@@ -76,12 +81,22 @@ def create_main_layout(algo_options: List[Dict[str, Any]]):
             }),
 
             html.Div([
-                html.H4("Duration", style={
+                html.H4("🗺️ Map Preview", style={
                     "marginBottom": "1vh",
                     "borderBottom": "0.2vh solid #888",
                     "color": "white"
                 }),
-                html.Div("no data", id="Duration-data", style={"color": "white"})
+                html.Div(id="map-preview-container", 
+                    children="Loading map...",
+                    style={
+                        "color": "white",
+                        "textAlign": "center",
+                        "height": "150px",
+                        "display": "flex",
+                        "alignItems": "center",
+                        "justifyContent": "center"
+                    }
+                )
             ], style={
                 "backgroundColor": "#444",
                 "padding": "2vh",

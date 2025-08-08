@@ -11,7 +11,7 @@ import logging
 import logging.handlers
 
 # Import configuration
-from config import CONFIG, algorithms, ui, paths, logging as log_config, get_algorithm_display_options
+from config import CONFIG, algorithms, ui, paths, logging as log_config, map_preview, get_algorithm_display_options
 
 def setup_logger(name="air_navigator_ui"):
     """Setup logger based on config settings"""
@@ -523,6 +523,157 @@ def signal_handler(signum, frame):
 
 signal.signal(signal.SIGINT, signal_handler)
 signal.signal(signal.SIGTERM, signal_handler)
+
+# Map Preview Helper Functions
+def load_map_preview_image():
+    """Load GeoTIFF image for map preview with resizing"""
+    try:
+        if not map_preview.MAP_IMAGE_PATH.exists():
+            logger.warning(f"Map image file not found: {map_preview.MAP_IMAGE_PATH}")
+            return None, None
+        
+        from PIL import Image
+        import base64
+        import io
+        
+        # Increase PIL's maximum image size limit for large GeoTIFF files (same as offline UI)
+        Image.MAX_IMAGE_PIXELS = 500000000  # Allow up to 500 megapixels
+        
+        logger.info(f"Loading map image: {map_preview.MAP_IMAGE_PATH}")
+        img = Image.open(map_preview.MAP_IMAGE_PATH)
+        original_size = img.size
+        current_pixels = img.width * img.height
+        logger.info(f"Original image size: {original_size} ({current_pixels:,} pixels)")
+        
+        # Resize for small preview display
+        max_display_pixels = 2000000  # 2 megapixels for small preview
+        
+        if current_pixels > max_display_pixels:
+            # Calculate resize factor to bring it under the limit
+            scale_factor = (max_display_pixels / current_pixels) ** 0.5
+            new_width = int(img.width * scale_factor)
+            new_height = int(img.height * scale_factor)
+            
+            logger.info(f"Resizing image for preview: {img.width}x{img.height} -> {new_width}x{new_height}")
+            
+            # Resize with high-quality resampling
+            img = img.resize((new_width, new_height), Image.Resampling.LANCZOS)
+        
+        if img.mode != 'RGB':
+            img = img.convert('RGB')
+        
+        # Convert to base64 for Plotly
+        buffer = io.BytesIO()
+        img.save(buffer, format='PNG')
+        img_str = base64.b64encode(buffer.getvalue()).decode()
+        
+        logger.info(f"Map image processed successfully: {img.size}")
+        return f"data:image/png;base64,{img_str}", img.size
+        
+    except Exception as e:
+        logger.error(f"Error loading map image: {e}")
+        return None, None
+
+def create_map_preview():
+    """Create a small map preview with GeoTIFF image and reference points"""
+    try:
+        map_image, img_size = load_map_preview_image()
+        if map_image is None:
+            return html.Div("No map image available", style={"color": "#ccc", "textAlign": "center"})
+        
+        # Create figure with satellite image background
+        fig = go.Figure()
+        
+        # Add satellite image as background
+        fig.add_layout_image(
+            dict(
+                source=map_image,
+                xref="x", yref="y",
+                x=0, y=0,
+                sizex=img_size[0], 
+                sizey=img_size[1],
+                sizing="stretch",
+                opacity=0.8,
+                layer="below"
+            )
+        )
+        
+        # For now, place points A and B at relative positions on the image
+        # These will be converted to proper UTM coordinates later
+        img_width, img_height = img_size
+        
+        # Place points at relative positions (you can adjust these)
+        point_a_x = img_width * 0.3   # 30% from left
+        point_a_y = img_height * 0.3  # 30% from top
+        point_b_x = img_width * 0.7   # 70% from left  
+        point_b_y = img_height * 0.7  # 70% from top
+        
+        # Add reference points A and B
+        fig.add_trace(go.Scatter(
+            x=[point_a_x],
+            y=[point_a_y],
+            mode="markers+text",
+            marker=dict(
+                size=12,
+                color=map_preview.POINT_A_COLOR,
+                symbol="star",
+                line=dict(width=2, color="white")
+            ),
+            text=["A"],
+            textposition="middle center",
+            textfont=dict(color="white", size=10, family="Arial Black"),
+            name="Point A",
+            showlegend=False
+        ))
+        
+        fig.add_trace(go.Scatter(
+            x=[point_b_x],
+            y=[point_b_y],
+            mode="markers+text", 
+            marker=dict(
+                size=12,
+                color=map_preview.POINT_B_COLOR,
+                symbol="star",
+                line=dict(width=2, color="white")
+            ),
+            text=["B"],
+            textposition="middle center",
+            textfont=dict(color="white", size=10, family="Arial Black"),
+            name="Point B",
+            showlegend=False
+        ))
+        
+        # Configure layout for small preview
+        fig.update_layout(
+            width=250,  # Slightly larger for better visibility
+            height=180,
+            margin=dict(l=5, r=5, t=5, b=5),
+            xaxis=dict(range=[0, img_width], showgrid=False, showticklabels=False, zeroline=False),
+            yaxis=dict(range=[img_height, 0], showgrid=False, showticklabels=False, zeroline=False, scaleanchor="x", scaleratio=1),
+            plot_bgcolor='rgba(0,0,0,0)',
+            paper_bgcolor='rgba(0,0,0,0)',
+            showlegend=False
+        )
+        
+        return dcc.Graph(
+            figure=fig,
+            config={'displayModeBar': False},
+            style={"height": "160px", "width": "100%"}
+        )
+    
+    except Exception as e:
+        logger.error(f"Error creating map preview: {e}")
+        return html.Div("Error loading map", style={"color": "#f00", "textAlign": "center"})
+
+# Map Preview Callback
+@callback(
+    Output("map-preview-container", "children"),
+    Input("timer", "n_intervals"),
+    prevent_initial_call=False
+)
+def update_map_preview(n_intervals):
+    """Update map preview (static for now)"""
+    return create_map_preview()
 
 # Pin Point Calibration Callback
 @callback(
