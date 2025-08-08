@@ -130,7 +130,8 @@ def update_plot(timer_clicks, plot_mode, show_arrows):
     df = algo_manager.get_current_data()
 
     if df is None or df.empty:
-        return html.Div([html.H5("No data available", style={"textAlign": "center", "color": COLORS['muted']})]), "0"
+        no_data_div = html.Div([html.H5("No data available", style={"textAlign": "center", "color": COLORS['muted']})])
+        return no_data_div, "0 m", "0:00:00", "No device", 0
 
     elapsed = datetime.now() - APP_START_TIME
     duration_str = str(elapsed).split('.')[0]
@@ -306,7 +307,7 @@ def update_plot(timer_clicks, plot_mode, show_arrows):
     ])
 
     distance_int = int(distance)
-    return plot_container, str(distance_int), duration_str, status_text, str(data_count),
+    return plot_container, str(distance_int), duration_str, status_text, str(data_count)
 
 
 def start_default_algorithm(selected_algo: str):
@@ -345,14 +346,18 @@ if __name__ == "__main__":
         import logging as python_logging
         
         if logging.DISABLE_WERKZEUG_LOGS:
-            # Disable Flask/Werkzeug logs
+            # Disable Flask/Werkzeug logs (including HTTP requests)
             werkzeug_logger = python_logging.getLogger('werkzeug')
             werkzeug_logger.setLevel(python_logging.ERROR)
             
         if logging.DISABLE_DASH_LOGS:
-            # Disable Dash logs  
+            # Disable Dash logs and Flask app errors for cleaner output
             dash_logger = python_logging.getLogger('dash')
             dash_logger.setLevel(python_logging.ERROR)
+            
+            # Also suppress Flask app errors when we want clean output
+            flask_logger = python_logging.getLogger('app')
+            flask_logger.setLevel(python_logging.ERROR)
     
     start_default_algorithm(algorithms.DEFAULT_ALGORITHM)
     app.run(debug=ui.DEBUG_MODE, host=ui.HOST, port=ui.PORT)
