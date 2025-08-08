@@ -231,16 +231,92 @@ def update_plot(timer_clicks, plot_mode, show_arrows, point_a, point_b):
             height=900,
             margin=dict(t=30, b=20, l=30, r=20),
             paper_bgcolor='rgba(0,0,0,0)',
-            plot_bgcolor='rgba(0,0,0,0)'
+            plot_bgcolor='rgba(0,0,0,0)' if not map_calibrated else 'rgba(0,0,0,0)'  # Ensure transparent background in map mode
         )
     else:
-        fig = go.Figure([go.Scatter(
-            x=x, y=y,
-            mode="lines+markers",
-            line=dict(color=COLORS['primary'], width=3),
-            marker=dict(size=4, color=COLORS['primary']),
-            name="Position"
-        )])
+        # Check if both calibration points are set for map overlay
+        map_calibrated = point_a is not None and point_b is not None
+        utm_trajectory = None
+        
+        if map_calibrated:
+            # Transform trajectory to UTM coordinates for map overlay
+            utm_trajectory = transform_trajectory_to_utm(
+                df, point_a, point_b, 
+                map_preview.MAP_POINT_A, map_preview.MAP_POINT_B
+            )
+            
+            if utm_trajectory is not None:
+                utm_x, utm_y = utm_trajectory
+                logger.debug(f"Using UTM-transformed trajectory with {len(utm_x)} points")
+                
+                # Use UTM coordinates for the main trajectory
+                fig = go.Figure()
+                
+                # Add satellite map as background
+                map_image, img_size = load_map_preview_image()
+                geotiff_info = extract_geotiff_bounds(map_preview.MAP_IMAGE_PATH)
+                
+                if map_image and geotiff_info:
+                    bounds = geotiff_info['bounds']  # (left, bottom, right, top)
+                    
+                    # Add satellite image as background
+                    # From the logs: trajectory bounds are X=[670207-670272], Y=[3558241-3558284]
+                    # Map bounds are: left=670128, bottom=3558146, right=670530, top=3558456
+                    logger.info(f"Map bounds: left={bounds[0]:.1f}, bottom={bounds[1]:.1f}, right={bounds[2]:.1f}, top={bounds[3]:.1f}")
+                    if utm_x and utm_y:
+                        traj_x_min, traj_x_max = min(utm_x), max(utm_x)
+                        traj_y_min, traj_y_max = min(utm_y), max(utm_y)
+                        logger.info(f"Trajectory bounds: X=[{traj_x_min:.1f}, {traj_x_max:.1f}], Y=[{traj_y_min:.1f}, {traj_y_max:.1f}]")
+                    
+                    # Try a different approach - add image first, then trajectory
+                    logger.info(f"Adding map image: x={bounds[0]:.1f}, y={bounds[1]:.1f}, width={bounds[2]-bounds[0]:.1f}, height={bounds[3]-bounds[1]:.1f}")
+                    
+                    fig.add_layout_image(
+                        dict(
+                            source=map_image,
+                            xref="x", yref="y",
+                            x=bounds[0], y=bounds[1],  # Bottom-left corner
+                            sizex=bounds[2] - bounds[0],  # Width in UTM
+                            sizey=bounds[3] - bounds[1],  # Height in UTM
+                            sizing="stretch",
+                            opacity=0.8,  # Slightly reduce to see if it's layering issue
+                            layer="below"
+                        )
+                    )
+                    logger.debug(f"Added satellite map background: bounds={bounds}")
+                else:
+                    logger.warning("Could not load map background - using trajectory only")
+                
+                # Add transformed trajectory
+                fig.add_trace(go.Scatter(
+                    x=utm_x, y=utm_y,
+                    mode="lines+markers",
+                    line=dict(color=COLORS['primary'], width=3),
+                    marker=dict(size=4, color=COLORS['primary']),
+                    name="Position"
+                ))
+                
+                # Set x and y to UTM coordinates for the rest of the function
+                x, y = utm_x, utm_y
+            else:
+                logger.warning("Trajectory transformation failed - using normal trajectory")
+                # Fallback to normal trajectory if transformation fails
+                fig = go.Figure([go.Scatter(
+                    x=x, y=y,
+                    mode="lines+markers",
+                    line=dict(color=COLORS['primary'], width=3),
+                    marker=dict(size=4, color=COLORS['primary']),
+                    name="Position"
+                )])
+        else:
+            # Normal trajectory without map background
+            fig = go.Figure([go.Scatter(
+                x=x, y=y,
+                mode="lines+markers",
+                line=dict(color=COLORS['primary'], width=3),
+                marker=dict(size=4, color=COLORS['primary']),
+                name="Position"
+            )])
         
         # Add single direction arrow at current position (like Waze)
         if show_direction_arrows and len(df) >= 2:  # Reduce minimum points needed
@@ -379,8 +455,17 @@ def update_plot(timer_clicks, plot_mode, show_arrows, point_a, point_b):
         
         # Add pinned point markers to the plot
         if point_a is not None:
+            if map_calibrated and utm_trajectory is not None:
+                # Show pinned points at their corresponding UTM map positions
+                marker_a_x, marker_a_y = map_preview.MAP_POINT_A['x'], map_preview.MAP_POINT_A['y']
+                marker_b_x, marker_b_y = map_preview.MAP_POINT_B['x'], map_preview.MAP_POINT_B['y']
+            else:
+                # Show pinned points at their trajectory positions
+                marker_a_x, marker_a_y = point_a[0], point_a[1]
+                marker_b_x, marker_b_y = point_b[0] if point_b else 0, point_b[1] if point_b else 0
+            
             fig.add_trace(go.Scatter(
-                x=[point_a[0]], y=[point_a[1]],
+                x=[marker_a_x], y=[marker_a_y],
                 mode="markers+text",
                 marker=dict(
                     size=16,
@@ -396,8 +481,14 @@ def update_plot(timer_clicks, plot_mode, show_arrows, point_a, point_b):
             ))
         
         if point_b is not None:
+            if map_calibrated and utm_trajectory is not None:
+                # marker_b_x, marker_b_y already set above
+                pass
+            else:
+                marker_b_x, marker_b_y = point_b[0], point_b[1]
+                
             fig.add_trace(go.Scatter(
-                x=[point_b[0]], y=[point_b[1]],
+                x=[marker_b_x], y=[marker_b_y],
                 mode="markers+text",
                 marker=dict(
                     size=16,
@@ -414,16 +505,46 @@ def update_plot(timer_clicks, plot_mode, show_arrows, point_a, point_b):
 
         # Auto-follow the current position (like GPS navigation) - from config
         x_range, y_range = None, None
-        if len(df) > 1 and ui.AUTO_FOLLOW_ENABLED:
-            # Get current position
+        if len(df) > 1 and ui.AUTO_FOLLOW_ENABLED and not map_calibrated:
+            # Only use auto-follow when NOT in map mode - let user see full map when calibrated
             current_x, current_y = df.iloc[-1]["X[m]"], df.iloc[-1]["Y[m]"]
-            
-            # Use configurable follow window size - ALWAYS center perfectly on current position
-            follow_range = ui.FOLLOW_WINDOW_SIZE
+            follow_range = ui.FOLLOW_WINDOW_SIZE  # Use normal follow range for trajectory mode
             
             # FORCE perfect centering - no trail expansion interference
             x_range = [current_x - follow_range, current_x + follow_range]
             y_range = [current_y - follow_range, current_y + follow_range]
+            
+            logger.debug(f"Auto-follow: center=({current_x:.1f}, {current_y:.1f}), range={follow_range}m, bounds=X[{x_range[0]:.1f}, {x_range[1]:.1f}], Y[{y_range[0]:.1f}, {y_range[1]:.1f}]")
+        elif map_calibrated and utm_trajectory is not None:
+            # In map mode, show the full map area to see if the background is there
+            geotiff_info = extract_geotiff_bounds(map_preview.MAP_IMAGE_PATH)
+            if geotiff_info:
+                bounds = geotiff_info['bounds']
+                # Show a bit more than just the trajectory - include more map context
+                traj_x_min, traj_x_max = min(x), max(x)
+                traj_y_min, traj_y_max = min(y), max(y)
+                
+                # Use map bounds to ensure we see the background
+                map_x_range = bounds[2] - bounds[0]  # Map width
+                map_y_range = bounds[3] - bounds[1]  # Map height
+                
+                # Center around trajectory but show more map
+                traj_center_x = (traj_x_min + traj_x_max) / 2
+                traj_center_y = (traj_y_min + traj_y_max) / 2
+                
+                # Show 200m x 200m area around trajectory center
+                view_size = 100  # 100m radius = 200m total view
+                x_range = [traj_center_x - view_size, traj_center_x + view_size]
+                y_range = [traj_center_y - view_size, traj_center_y + view_size]
+                
+                logger.info(f"Map mode view: center=({traj_center_x:.1f}, {traj_center_y:.1f}), view X=[{x_range[0]:.1f}, {x_range[1]:.1f}], Y=[{y_range[0]:.1f}, {y_range[1]:.1f}]")
+            else:
+                # Fallback if no geotiff info
+                traj_x_min, traj_x_max = min(x), max(x)
+                traj_y_min, traj_y_max = min(y), max(y)
+                padding = 50  # Larger padding
+                x_range = [traj_x_min - padding, traj_x_max + padding]
+                y_range = [traj_y_min - padding, traj_y_max + padding]
             
 
 
@@ -527,6 +648,7 @@ signal.signal(signal.SIGTERM, signal_handler)
 # Map Preview Helper Functions
 _map_image_cache = None  # Global cache for the map image
 _map_geotiff_bounds = None  # Global cache for GeoTIFF bounds
+_last_transformation_cache = None  # Cache for the last transformation to avoid recalculation
 
 def extract_geotiff_bounds(image_path):
     """Extract UTM bounds from GeoTIFF file"""
@@ -597,6 +719,113 @@ def utm_to_pixel_coordinates(utm_x, utm_y, geotiff_info, img_size):
         pixel_y = orig_y
     
     return pixel_x, pixel_y
+
+def transform_trajectory_to_utm(trajectory_data, traj_point_a, traj_point_b, utm_point_a, utm_point_b):
+    """
+    Transform trajectory coordinates to UTM space using calibration points
+    Similar to the offline UI's coordinate transformation
+    """
+    global _last_transformation_cache
+    
+    try:
+        import numpy as np
+        
+        # Create cache key to avoid recalculation
+        cache_key = (
+            tuple(traj_point_a), tuple(traj_point_b), 
+            len(trajectory_data), 
+            tuple(trajectory_data.iloc[-1][['X[m]', 'Y[m]']].values) if len(trajectory_data) > 0 else (0, 0)
+        )
+        
+        # Check if we can use cached transformation (only recalculate if trajectory changed significantly)
+        if (_last_transformation_cache is not None and 
+            _last_transformation_cache['cache_key'] == cache_key):
+            return _last_transformation_cache['result']
+        
+        # Convert trajectory points to numpy arrays
+        traj_p1 = np.array(traj_point_a)  # [x, y] in trajectory coordinates
+        traj_p2 = np.array(traj_point_b)  # [x, y] in trajectory coordinates
+        
+        # UTM coordinates for the reference points
+        utm_p1 = np.array([utm_point_a['x'], utm_point_a['y']])  # UTM coordinates
+        utm_p2 = np.array([utm_point_b['x'], utm_point_b['y']])  # UTM coordinates
+        
+        logger.debug(f"Trajectory calibration: P1={traj_p1} -> UTM P1={utm_p1}")
+        logger.debug(f"Trajectory calibration: P2={traj_p2} -> UTM P2={utm_p2}")
+        
+        # Calculate vectors
+        traj_vec = traj_p2 - traj_p1
+        utm_vec = utm_p2 - utm_p1
+        
+        # Calculate transformation parameters
+        traj_dist = np.linalg.norm(traj_vec)
+        utm_dist = np.linalg.norm(utm_vec)
+        
+        if traj_dist == 0:
+            logger.error("Invalid calibration: trajectory points are identical")
+            return None
+        
+        # Scale factor from trajectory to UTM
+        scale_factor = utm_dist / traj_dist
+        logger.debug(f"Transformation scale factor: {scale_factor:.3f}")
+        
+        # Transform all trajectory points
+        utm_x_list = []
+        utm_y_list = []
+        
+        for _, row in trajectory_data.iterrows():
+            traj_point = np.array([row['X[m]'], row['Y[m]']])
+            
+            # Calculate relative position from point A (0.0 to 1.0 range)
+            if traj_dist > 0:
+                # Project current point onto the line between traj_p1 and traj_p2
+                traj_rel = traj_point - traj_p1
+                
+                # Use simple linear mapping for now (similar to offline UI approach)
+                # Calculate normalized position along the trajectory vector
+                t = np.dot(traj_rel, traj_vec) / (traj_dist * traj_dist)
+                
+                # Also calculate perpendicular offset
+                proj_point = traj_p1 + t * traj_vec
+                perp_offset = traj_point - proj_point
+                
+                # Map to UTM space
+                utm_base = utm_p1 + t * utm_vec
+                
+                # Scale the perpendicular offset
+                utm_perp = perp_offset * scale_factor
+                
+                # Final UTM position
+                utm_final = utm_base + utm_perp
+                
+                utm_x_list.append(utm_final[0])
+                utm_y_list.append(utm_final[1])
+            else:
+                # Fallback: just translate
+                utm_final = utm_p1 + (traj_point - traj_p1) * scale_factor
+                utm_x_list.append(utm_final[0])
+                utm_y_list.append(utm_final[1])
+        
+        result = (utm_x_list, utm_y_list)
+        
+        # Debug UTM coordinate ranges
+        if utm_x_list and utm_y_list:
+            x_min, x_max = min(utm_x_list), max(utm_x_list)
+            y_min, y_max = min(utm_y_list), max(utm_y_list)
+            logger.info(f"UTM trajectory bounds: X=[{x_min:.1f}, {x_max:.1f}], Y=[{y_min:.1f}, {y_max:.1f}]")
+        
+        # Cache the result
+        _last_transformation_cache = {
+            'cache_key': cache_key,
+            'result': result
+        }
+        
+        logger.info(f"Transformed trajectory: {len(utm_x_list)} points to UTM space")
+        return result
+        
+    except Exception as e:
+        logger.error(f"Error transforming trajectory to UTM: {e}")
+        return None
 
 def load_map_preview_image():
     """Load GeoTIFF image for map preview with resizing (cached)"""
