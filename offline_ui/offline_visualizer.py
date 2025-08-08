@@ -15,13 +15,14 @@ from datetime import datetime
 from typing import Dict, Any, Optional, List
 import numpy as np
 import pandas as pd
+import logging as python_logging
 
 # Dash imports
 import dash
 from dash import dcc, html, Input, Output, State, callback
 import plotly.graph_objects as go
 import plotly.express as px
-
+DEBUG = False
 # Satellite image and coordinate transformation imports
 try:
     import rasterio
@@ -147,10 +148,11 @@ def calculate_affine_transformation(traj_points, img_points, utm_points):
         traj_p1, traj_p2 = np.array(traj_points[0]), np.array(traj_points[1])
         img_p1, img_p2 = np.array(img_points[0]), np.array(img_points[1])
         utm_p1, utm_p2 = np.array(utm_points[0]), np.array(utm_points[1])
-        
-        print(f"DEBUG Transformation - Trajectory P1->P2: {traj_p1} -> {traj_p2}")
-        print(f"DEBUG Transformation - Image P1->P2: {img_p1} -> {img_p2}")
-        print(f"DEBUG Transformation - UTM P1->P2: {utm_p1} -> {utm_p2}")
+
+        if DEBUG:
+            print(f"DEBUG Transformation - Trajectory P1->P2: {traj_p1} -> {traj_p2}")
+            print(f"DEBUG Transformation - Image P1->P2: {img_p1} -> {img_p2}")
+            print(f"DEBUG Transformation - UTM P1->P2: {utm_p1} -> {utm_p2}")
         
         # Calculate vectors (direction matters!)
         traj_vec = traj_p2 - traj_p1
@@ -181,10 +183,11 @@ def calculate_affine_transformation(traj_points, img_points, utm_points):
         
         # Combined scale factor
         combined_scale = real_scale * pixel_scale
-        
-        print(f"DEBUG - Traj vector: {traj_vec}, angle: {np.degrees(traj_angle):.1f}°")
-        print(f"DEBUG - Img vector: {img_vec}, angle: {np.degrees(img_angle):.1f}°")  
-        print(f"DEBUG - Rotation: {np.degrees(rotation_angle):.1f}°, Scale: {combined_scale:.3f}")
+
+        if DEBUG:
+            print(f"DEBUG - Traj vector: {traj_vec}, angle: {np.degrees(traj_angle):.1f}°")
+            print(f"DEBUG - Img vector: {img_vec}, angle: {np.degrees(img_angle):.1f}°")
+            print(f"DEBUG - Rotation: {np.degrees(rotation_angle):.1f}°, Scale: {combined_scale:.3f}")
         
         def transform_trajectory(traj_x, traj_y):
             """Transform trajectory coordinates to image pixel coordinates
@@ -217,10 +220,11 @@ def calculate_affine_transformation(traj_points, img_points, utm_points):
             # This automatically handles scaling, rotation, and stretching
             img_x = img_p1[0] + norm_x * img_range_x
             img_y = img_p1[1] + norm_y * img_range_y
-            
-            print(f"DEBUG - Trajectory scaling: traj_range({traj_range_x:.1f}, {traj_range_y:.1f}) -> img_range({img_range_x:.1f}, {img_range_y:.1f})")
-            print(f"DEBUG - Sample transformation: traj({traj_x[0]:.1f}, {traj_y[0]:.1f}) -> img({img_x[0]:.1f}, {img_y[0]:.1f})")
-            
+
+            if DEBUG:
+                print(f"DEBUG - Trajectory scaling: traj_range({traj_range_x:.1f}, {traj_range_y:.1f}) -> img_range({img_range_x:.1f}, {img_range_y:.1f})")
+                print(f"DEBUG - Sample transformation: traj({traj_x[0]:.1f}, {traj_y[0]:.1f}) -> img({img_x[0]:.1f}, {img_y[0]:.1f})")
+
             return img_x, img_y
         
         return transform_trajectory
@@ -1015,17 +1019,20 @@ def update_trajectory_selection_plot(selected_file, trajectory_points):
 )
 def update_image_selection_plot(image_data, selected_points):
     """Create image plot for point selection with visual markers"""
-    print(f"DEBUG: update_image_selection_plot called with image_data: {bool(image_data)}")  # Debug
+    if DEBUG:
+        print(f"DEBUG: update_image_selection_plot called with image_data: {bool(image_data)}")  # Debug
     if not image_data or not SATELLITE_SUPPORT:
         return go.Figure().add_annotation(text="Please upload an image first", showarrow=False)
-    
-    print(f"DEBUG: Image data available - width: {image_data.get('width')}, height: {image_data.get('height')}")  # Debug
+
+    if DEBUG:
+        print(f"DEBUG: Image data available - width: {image_data.get('width')}, height: {image_data.get('height')}")  # Debug
     try:
         # Create figure with the uploaded image
         fig = go.Figure()
         
         # Add the actual image as background (visible)
-        print(f"DEBUG: Adding actual image as background")
+        if DEBUG:
+            print(f"DEBUG: Adding actual image as background")
         fig.add_layout_image(
             dict(
                 source=image_data["contents"],
@@ -1040,7 +1047,8 @@ def update_image_selection_plot(image_data, selected_points):
         )
         
         # Add invisible clickable overlay that covers the entire image
-        print(f"DEBUG: Adding invisible clickable overlay")
+        if DEBUG:
+            print(f"DEBUG: Adding invisible clickable overlay")
         overlay_density = 15  # Fewer points for better performance
         x_overlay = []
         y_overlay = []
@@ -1089,8 +1097,9 @@ def update_image_selection_plot(image_data, selected_points):
                     # Convert to pixel coordinates
                     pixel_x = norm_x * image_data["width"]
                     pixel_y = (1 - norm_y) * image_data["height"]  # Flip Y because image coordinates are top-down
-                    
-                    print(f"DEBUG: {labels[i]} UTM({utm_x}, {utm_y}) -> Pixel({pixel_x:.1f}, {pixel_y:.1f})")
+
+                    if DEBUG:
+                        print(f"DEBUG: {labels[i]} UTM({utm_x}, {utm_y}) -> Pixel({pixel_x:.1f}, {pixel_y:.1f})")
                     
                     fig.add_trace(go.Scatter(
                         x=[pixel_x], y=[pixel_y],
@@ -1209,14 +1218,16 @@ def handle_trajectory_point_selection(clickData, stored_points):
 )
 def handle_image_point_selection(clickData, stored_points):
     """Handle image point selection"""
-    print(f"DEBUG: Image click received: {clickData}")  # Debug print
+    if DEBUG:
+        print(f"DEBUG: Image click received: {clickData}")  # Debug print
     if not clickData:
         return stored_points or [], "", {"display": "none"}
     
     # Extract clicked point
     point = clickData["points"][0]
     new_point = [point["x"], point["y"]]
-    print(f"DEBUG: Selected image point: {new_point}")  # Debug print
+    if DEBUG:
+        print(f"DEBUG: Selected image point: {new_point}")  # Debug print
     
     # Update stored points
     points = stored_points or []
@@ -1301,7 +1312,8 @@ def auto_fill_utm_coordinates(geotiff_info, image_points, use_corners_clicks, us
                 # Use corner coordinates regardless of image points
                 utm_x1, utm_y1 = bounds[0], bounds[3]  # Top-left
                 utm_x2, utm_y2 = bounds[2], bounds[1]  # Bottom-right
-                print(f"DEBUG: Using corner coordinates: ({utm_x1}, {utm_y1}) to ({utm_x2}, {utm_y2})")
+                if DEBUG:
+                    print(f"DEBUG: Using corner coordinates: ({utm_x1}, {utm_y1}) to ({utm_x2}, {utm_y2})")
                 return utm_x1, utm_y1, utm_x2, utm_y2, {"display": "block"}
                 
             elif triggered_id == "use-center":
@@ -1315,7 +1327,8 @@ def auto_fill_utm_coordinates(geotiff_info, image_points, use_corners_clicks, us
                 utm_y1 = center_y + quarter_height
                 utm_x2 = center_x + quarter_width  
                 utm_y2 = center_y - quarter_height
-                print(f"DEBUG: Using center coordinates: ({utm_x1}, {utm_y1}) to ({utm_x2}, {utm_y2})")
+                if DEBUG:
+                    print(f"DEBUG: Using center coordinates: ({utm_x1}, {utm_y1}) to ({utm_x2}, {utm_y2})")
                 return utm_x1, utm_y1, utm_x2, utm_y2, {"display": "block"}
             
             else:
@@ -1393,17 +1406,19 @@ def create_satellite_overlay(selected_file, image_data, traj_points, img_points,
         # Get UTM calibration points (Point A and Point B in UTM space)
         utm_p1 = np.array([point_a_x, point_a_y])  # [easting, northing] in UTM
         utm_p2 = np.array([point_b_x, point_b_y])  # [easting, northing] in UTM
-        
-        print(f"DEBUG: Traj calibration points: {traj_p1} -> {traj_p2}")
-        print(f"DEBUG: UTM calibration points: {utm_p1} -> {utm_p2}")
+
+        if DEBUG:
+            print(f"DEBUG: Traj calibration points: {traj_p1} -> {traj_p2}")
+            print(f"DEBUG: UTM calibration points: {utm_p1} -> {utm_p2}")
         
         # Calculate trajectory range and UTM range
         traj_range = traj_p2 - traj_p1  # [dx, dy] in trajectory space
         utm_range = utm_p2 - utm_p1     # [dx, dy] in UTM space
-        
-        print(f"DEBUG: Trajectory range: {traj_range}")
-        print(f"DEBUG: UTM range: {utm_range}")
-        
+
+        if DEBUG:
+            print(f"DEBUG: Trajectory range: {traj_range}")
+            print(f"DEBUG: UTM range: {utm_range}")
+
         # Normalize all trajectory points relative to calibration points
         traj_x_norm = (x.values - traj_p1[0]) / traj_range[0] if abs(traj_range[0]) > 1e-10 else np.zeros_like(x.values)
         traj_y_norm = (y.values - traj_p1[1]) / traj_range[1] if abs(traj_range[1]) > 1e-10 else np.zeros_like(y.values)
@@ -1411,8 +1426,9 @@ def create_satellite_overlay(selected_file, image_data, traj_points, img_points,
         # Apply normalized positions to UTM range  
         utm_x = utm_p1[0] + traj_x_norm * utm_range[0]
         utm_y = utm_p1[1] + traj_y_norm * utm_range[1]
-        
-        print(f"DEBUG: Transformed trajectory to UTM range: ({utm_x.min():.1f}, {utm_y.min():.1f}) to ({utm_x.max():.1f}, {utm_y.max():.1f})")
+
+        if DEBUG:
+            print(f"DEBUG: Transformed trajectory to UTM range: ({utm_x.min():.1f}, {utm_y.min():.1f}) to ({utm_x.max():.1f}, {utm_y.max():.1f})")
         
         # Convert UTM coordinates to pixel coordinates for display
         geotiff_info = image_data.get("geotiff_info", {})
@@ -1424,9 +1440,10 @@ def create_satellite_overlay(selected_file, image_data, traj_points, img_points,
             # Convert UTM to pixel coordinates
             img_x = (utm_x - utm_bounds[0]) / (utm_bounds[2] - utm_bounds[0]) * display_width
             img_y = (utm_bounds[3] - utm_y) / (utm_bounds[3] - utm_bounds[1]) * display_height
-            
-            print(f"DEBUG: Converted UTM range ({utm_x.min():.1f}, {utm_y.min():.1f}) to ({utm_x.max():.1f}, {utm_y.max():.1f})")
-            print(f"DEBUG: to pixel range ({img_x.min():.1f}, {img_y.min():.1f}) to ({img_x.max():.1f}, {img_y.max():.1f})")
+
+            if DEBUG:
+                print(f"DEBUG: Converted UTM range ({utm_x.min():.1f}, {utm_y.min():.1f}) to ({utm_x.max():.1f}, {utm_y.max():.1f})")
+                print(f"DEBUG: to pixel range ({img_x.min():.1f}, {img_y.min():.1f}) to ({img_x.max():.1f}, {img_y.max():.1f})")
         else:
             # For non-GeoTIFF, assume output is already in pixel coordinates
             img_x, img_y = utm_x, utm_y
@@ -1627,12 +1644,14 @@ def handle_coordinate_changes(point_a_x, point_a_y, point_b_x, point_b_y):
     # Add Point A if both coordinates are provided
     if point_a_x is not None and point_a_y is not None:
         points.append([point_a_x, point_a_y])
-        print(f"DEBUG: Point A set to: [{point_a_x}, {point_a_y}]")
+        if DEBUG:
+            print(f"DEBUG: Point A set to: [{point_a_x}, {point_a_y}]")
     
     # Add Point B if both coordinates are provided
     if point_b_x is not None and point_b_y is not None:
         points.append([point_b_x, point_b_y])
-        print(f"DEBUG: Point B set to: [{point_b_x}, {point_b_y}]")
+        if DEBUG:
+            print(f"DEBUG: Point B set to: [{point_b_x}, {point_b_y}]")
     
     return [points]
 
@@ -1646,6 +1665,13 @@ signal.signal(signal.SIGTERM, signal_handler)
 
 # -------------------------------------------------------------
 if __name__ == "__main__":
+    # Disable redundant logging
+    # Disable Flask/Werkzeug logs
+    werkzeug_logger = python_logging.getLogger('werkzeug')
+    werkzeug_logger.setLevel(python_logging.ERROR)
+    # Disable Dash logs  
+    dash_logger = python_logging.getLogger('dash')
+    dash_logger.setLevel(python_logging.ERROR)
     print("[Offline Viewer] Starting Air Navigator Offline Data Viewer...")
     available_files = len(get_historical_files())
     print(f"[Offline Viewer] Found {available_files} historical data file(s)")

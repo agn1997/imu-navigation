@@ -32,20 +32,21 @@ python build.py
 ### Your `UI/imu_visualizer.py` has ALL features:
 - ✅ **Modern browser zoom/pan** (Chrome 64+, Firefox 69+, Safari 13.1+)
 - ✅ **Executable compatibility** (bundled file detection)
-- ✅ **Python subprocess discovery** (no infinite loops)
-- ✅ **Algorithm discovery** (finds shared algorithms)
-- ✅ **Data broker pattern** (multiple algorithms simultaneously)
-- ✅ **Real-time updates** (500ms refresh)
+- ✅ **Configuration system** (centralized settings in `config/config.py`)
+- ✅ **Algorithm auto-discovery** (from configuration)
+- ✅ **Real-time updates** (configurable refresh rates)
 - ✅ **Performance optimizations** (caching, layout fixes)
+- ✅ **Customizable UI** (colors, ports, timing from config)
 
 ## 🎯 Build Output
 
 **Your executable will:**
-- 📦 **Work standalone** on any Windows 10+ system
+- 📦 **Work standalone** on any Windows 10+ system  
 - 🌐 **Enable zoom/pan** on modern browsers
-- ⚡ **Show real-time IMU data** with multiple algorithms
-- 📊 **Display side-by-side graphs** without flickering
+- ⚡ **Show real-time IMU data** with configurable algorithms
+- 📊 **Display interactive graphs** with customizable appearance
 - 🛡️ **Never crash** from JavaScript/AsyncIO errors
+- ⚙️ **Use configuration system** for easy customization
 
 ## 📁 Repository Structure
 
@@ -55,6 +56,9 @@ air-navigator/
 │   ├── imu_visualizer.py   # 🌟 Complete app (all fixes)
 │   ├── algorithm_manager.py # Algorithm execution management
 │   ├── layout_components.py # UI components and styling
+│   ├── config/             # ⚙️ Configuration system
+│   │   ├── config.py       # Centralized settings
+│   │   └── README.md       # Configuration guide
 │   └── components/         # Reusable UI components
 ├── offline_ui/             # Advanced offline analysis tools
 │   └── offline_visualizer.py # Satellite overlay visualizer
@@ -103,6 +107,30 @@ config={
 3. **Multiple algorithms** - Run shared algorithms simultaneously
 4. **Historical data** - Use "Show Last Results"
 5. **Browser compatibility** - Test on Chrome, Firefox, Safari
+
+## ⚙️ Configuration Before Building
+
+**Customize your executable by editing `UI/config/config.py`:**
+
+```python
+# Change default port
+class UI:
+    PORT = 8080  # Custom port for your environment
+
+# Set default algorithm
+class Algorithms:
+    DEFAULT_ALGORITHM = "real_time_new_alg"  # Enhanced algorithm
+
+# Customize appearance
+class UI:
+    COLORS = {
+        'primary': '#007bff',  # Company blue
+        'success': '#28a745',  # Green
+        'danger': '#dc3545'    # Red
+    }
+```
+
+**Configuration is bundled with the executable** - your settings will be preserved!
 
 ## 🛠️ Troubleshooting
 

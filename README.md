@@ -61,9 +61,23 @@ $ python device_listener/real_time_v2.py
 For interactive algorithm selection and live visualization:
 
 ```bash
+# 1. Activate virtual environment (recommended)
+$ source .venv/bin/activate
+
+# 2. Launch the real-time UI
 $ python UI/imu_visualizer.py
 ```
-Access at http://localhost:8050
+
+**Access**: http://localhost:8055 (configurable in `UI/config/config.py`)
+
+**Features**:
+- Interactive algorithm selection from dropdown
+- Real-time 2D/3D trajectory visualization  
+- Compass widget with heading display and calibration
+- Start/Stop controls for data collection sessions
+- Live position tracking with configurable update rates
+- Historical data viewing ("Show Last Results")
+- Configurable algorithms, paths, and UI settings
 
 ### Offline Analysis Tools
 For advanced analysis of previously collected data:
@@ -83,6 +97,56 @@ $ python utils/offline_processor.py
 ```
 
 This batch-processes raw data through all available algorithms for comparison and analysis.
+
+### Configuration and Customization
+
+The Air Navigator system uses a centralized configuration system for easy customization:
+
+```bash
+# All configuration is in UI/config/config.py
+$ nano UI/config/config.py
+```
+
+**Key Configurable Settings:**
+
+**🔧 Algorithm Selection:**
+```python
+# Change default startup algorithm
+algorithms.DEFAULT_ALGORITHM = "real_time_new_alg"
+
+# Add new algorithms to available list
+algorithms.AVAILABLE_ALGORITHMS["my_algorithm"] = {
+    "module_name": "my_algorithm",
+    "display_name": "My Custom Algorithm",
+    "description": "Custom motion detection approach",
+    "file_path": "my_algorithm.py"
+}
+```
+
+**📁 Data Paths:**
+```python
+# Customize output directories
+paths.IMU_POSITIONS_DIR = PROJECT_ROOT / "custom_output"
+paths.OFFLINE_RESULTS_DIR = PROJECT_ROOT / "custom_results"
+```
+
+**🎨 UI Customization:**
+```python
+# Change port and appearance
+ui.PORT = 8060
+ui.COLORS['primary'] = '#007bff'  # Blue theme
+ui.TIMER_INTERVAL = 500           # Faster updates
+```
+
+**📡 Device Settings:**
+```python
+# Adjust IMU parameters
+device.INERTIAL_SAMPLE_RATE = 200    # Lower sample rate
+device.CONNECTION_TIMEOUT = 15.0     # Longer timeout
+device.GRAVITY_CONSTANT = 9.80665    # Local gravity
+```
+
+**For complete configuration guide, see: [`UI/config/README.md`](UI/config/README.md)**
 
 ### Keyboard / Signal controls
 
@@ -215,6 +279,7 @@ These are *optional*; core recording still works without them.
 
 ### **📚 Core Documentation**
 - **[Main README](README.md)** - This file: overview, installation, basic usage
+- **[Configuration Guide](UI/config/README.md)** - Complete configuration system documentation
 - **[Build Setup](BUILD_SETUP.md)** - Windows executable build guide
 - **[Algorithm Development](ADDING_NEW_ALGORITHMS.md)** - Comprehensive guide for adding new algorithms
 - **[Technical Improvements](IMPROVEMENTS.md)** - Performance optimizations and change log
@@ -232,6 +297,7 @@ These are *optional*; core recording still works without them.
 |-----------|---------|---------------|
 | **Algorithm execution** | Direct IMU processing | [device_listener/README.md](device_listener/README.md) |
 | **Real-time visualization** | Live data collection | [UI/README.md](UI/README.md) |
+| **Configuration system** | Customize all settings | [UI/config/README.md](UI/config/README.md) |
 | **Offline analysis** | Advanced trajectory study | [offline_ui/README.md](offline_ui/README.md) |
 | **Batch processing** | Raw data processing | [utils/README_offline_processor.md](utils/README_offline_processor.md) |
 | **Algorithm comparison** | Performance analysis | [utils/README.md](utils/README.md) |

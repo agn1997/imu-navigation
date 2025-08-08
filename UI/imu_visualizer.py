@@ -6,6 +6,10 @@ import dash
 from dash import html, dcc, callback, Input, Output, State
 import plotly.graph_objects as go
 import plotly.express as px
+from datetime import datetime
+
+# Import configuration
+from config import CONFIG, algorithms, ui, paths, logging, get_algorithm_display_options
 
 # Import separated components
 from layout_components import (
@@ -16,7 +20,6 @@ from layout_components import (
     COLORS
 )
 from algorithm_manager import AlgorithmManager
-from datetime import datetime
 
 
 # Algorithm management now imported from separate file
@@ -24,14 +27,11 @@ from datetime import datetime
 # Dash App Setup
 APP_START_TIME = datetime.now()
 algo_manager = AlgorithmManager()
-app = dash.Dash(__name__, external_stylesheets=["https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css"], suppress_callback_exceptions=True)
-app.title = "Air Navigator Control"
+app = dash.Dash(__name__, external_stylesheets=ui.EXTERNAL_STYLESHEETS, suppress_callback_exceptions=True)
+app.title = ui.APP_TITLE
 
-# Create algorithm options using the imported layout
-algo_options = []
-for algo_name in algo_manager.get_available_algorithms():
-    display_name = algo_name.replace("_", " ").title()
-    algo_options.append({"label": display_name, "value": algo_name})
+# Create algorithm options from configuration
+algo_options = get_algorithm_display_options()
 
 # Use the separated layout
 app.layout = create_main_layout(algo_options)
@@ -339,5 +339,20 @@ signal.signal(signal.SIGTERM, signal_handler)
 if __name__ == "__main__":
     print("[UI] Starting properly separated Air Navigator...")
     print(f"[UI] Available algorithms: {algo_manager.get_available_algorithms()}")
-    start_default_algorithm("real_time_v2")
-    app.run(debug=False, host='127.0.0.1', port=8055)
+    
+    # Configure logging to reduce noise
+    if logging.DISABLE_DASH_LOGS or logging.DISABLE_WERKZEUG_LOGS:
+        import logging as python_logging
+        
+        if logging.DISABLE_WERKZEUG_LOGS:
+            # Disable Flask/Werkzeug logs
+            werkzeug_logger = python_logging.getLogger('werkzeug')
+            werkzeug_logger.setLevel(python_logging.ERROR)
+            
+        if logging.DISABLE_DASH_LOGS:
+            # Disable Dash logs  
+            dash_logger = python_logging.getLogger('dash')
+            dash_logger.setLevel(python_logging.ERROR)
+    
+    start_default_algorithm(algorithms.DEFAULT_ALGORITHM)
+    app.run(debug=ui.DEBUG_MODE, host=ui.HOST, port=ui.PORT)

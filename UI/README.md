@@ -18,9 +18,13 @@ This folder contains the **real-time visualization interface** for live IMU data
 
 **Usage**:
 ```bash
+# 1. Activate virtual environment (recommended)
+source .venv/bin/activate
+
+# 2. Launch the real-time UI
 python UI/imu_visualizer.py
 ```
-**Access**: http://localhost:8050
+**Access**: http://localhost:8055 (default, configurable)
 
 **Best for**:
 - Live IMU data collection sessions
@@ -37,6 +41,10 @@ This UI is built with a modular architecture for maintainability:
 - **`imu_visualizer.py`** - Main application with Dash callbacks
 - **`algorithm_manager.py`** - Algorithm execution and state management
 - **`layout_components.py`** - UI layout and styling components
+
+### Configuration System
+- **`config/config.py`** - Centralized configuration for all parameters
+- **`config/README.md`** - Complete configuration documentation
 
 ### Supporting Modules  
 - **`components/compass.py`** - Compass widget implementation
@@ -75,6 +83,114 @@ Real-time data is automatically organized as:
 - **Compass Calibration**: Use "Calibrate North" when starting new location sessions
 - **Performance Monitoring**: Watch real-time graphs for algorithm behavior insights
 - **Cross-tool Workflow**: Keep this running while using offline tools on different ports
+
+## ⚙️ Configuration System
+
+The UI uses a powerful centralized configuration system located in `config/config.py`. This allows you to customize every aspect of the system without modifying core code.
+
+### **🚀 Quick Configuration Examples**
+
+#### **Change Default Algorithm:**
+```python
+# Edit config/config.py
+class Algorithms:
+    DEFAULT_ALGORITHM = "real_time_new_alg"  # Start with enhanced algorithm
+```
+
+#### **Customize UI Settings:**
+```python
+class UI:
+    PORT = 8060                    # Change port
+    TIMER_INTERVAL = 500           # Faster updates (500ms)
+    COLORS = {
+        'primary': '#007bff',      # Blue theme
+        'success': '#28a745',      # Green
+        'danger': '#dc3545'        # Red
+    }
+```
+
+#### **Adjust Performance:**
+```python
+class Algorithms:
+    MAX_LIVE_DATA_POINTS = 2000    # More data in memory
+    
+class Device:
+    INERTIAL_SAMPLE_RATE = 200     # Lower sample rate for performance
+```
+
+#### **Custom Data Paths:**
+```python
+class Paths:
+    IMU_POSITIONS_DIR = PROJECT_ROOT / "my_custom_output"
+    OFFLINE_RESULTS_DIR = PROJECT_ROOT / "my_results"
+```
+
+### **🔧 Configuration Categories**
+
+| Category | Purpose | Example Settings |
+|----------|---------|------------------|
+| **Algorithms** | Algorithm selection and parameters | Default algorithm, queue sizes, CSV format |
+| **Paths** | File and directory locations | Output directories, algorithm paths |
+| **UI** | Interface appearance and behavior | Colors, timers, plot dimensions |
+| **Device** | X-IMU3 connection settings | Sample rates, timeouts, gravity |
+| **DataProcessing** | Performance and file handling | Memory limits, chunk sizes |
+| **Compass** | Compass widget settings | Size, colors, calibration |
+
+### **🎯 Common Customizations**
+
+#### **For Development:**
+```python
+class UI:
+    DEBUG_MODE = True              # Enable debug output
+    TIMER_INTERVAL = 200           # Very fast updates
+    
+class Logging:
+    VERBOSE_LOGGING = True         # Detailed console output
+    SHOW_DATA_UPDATES = True       # Show real-time data flow
+```
+
+#### **For Production:**
+```python
+class UI:
+    DEBUG_MODE = False             # Clean output
+    PORT = 80                      # Standard web port
+    HOST = "0.0.0.0"              # Accept external connections
+    
+class DataProcessing:
+    MAX_FILE_SIZE_MB = 50          # Limit file sizes
+```
+
+#### **For Research:**
+```python
+class Advanced:
+    ENABLE_ALGORITHM_COMPARISON = True    # Show comparison features
+    ENABLE_DEBUG_PANEL = True             # Development tools
+    SHOW_PERFORMANCE_METRICS = True       # Performance monitoring
+```
+
+### **📖 Complete Configuration Documentation**
+
+For detailed configuration guide with all options and examples:
+**📚 [Complete Configuration Guide](config/README.md)**
+
+### **🔄 Runtime Configuration**
+
+You can also modify some settings at runtime:
+
+```python
+# In your code or Python console
+from config import algorithms, ui, paths
+
+# Change algorithm without restart
+algorithms.DEFAULT_ALGORITHM = "real_time_v3"
+
+# Modify UI settings
+ui.TIMER_INTERVAL = 1000
+
+# Check current settings
+print(f"Current algorithm: {algorithms.DEFAULT_ALGORITHM}")
+print(f"Output directory: {paths.IMU_POSITIONS_DIR}")
+```
 
 ---
 

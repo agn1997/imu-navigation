@@ -4,12 +4,13 @@ This guide explains how to add a new IMU processing algorithm to the Air Navigat
 
 ## 📋 Overview
 
-Adding a new algorithm requires updates to **5 core components**:
+Adding a new algorithm requires updates to **4 core components** (simplified with configuration system):
 1. **Algorithm Implementation** (`device_listener/`)
-2. **Offline Processor** (`utils/offline_processor.py`)
-3. **Real-time UI** (`UI/imu_visualizer.py`)
+2. **Configuration Update** (`UI/config/config.py`) 
+3. **Offline Processor** (`utils/offline_processor.py`)
 4. **Offline Visualizer** (`offline_ui/offline_visualizer.py`)
-5. **Documentation**
+
+**✨ NEW: The configuration system automatically handles UI integration!**
 
 ---
 
@@ -164,7 +165,43 @@ def calc_position(data):
 
 ---
 
-## 🔧 Step 2: Update Offline Processor
+## 🔧 Step 2: Update Configuration System
+
+### Location: `UI/config/config.py`
+
+**Add Algorithm to Configuration:**
+```python
+# In the Algorithms class, add to AVAILABLE_ALGORITHMS dictionary
+"your_algorithm_name": {
+    "module_name": "your_algorithm_name",
+    "display_name": "Your Algorithm Name",
+    "description": "Brief description of your algorithm approach",
+    "file_path": "your_algorithm_name.py",
+    "default_queues": {
+        "main_queue": 2000,
+        "position_queue": 400,
+        # Add algorithm-specific queues as needed
+        "your_specific_queue": 120
+    }
+}
+```
+
+**Set as Default (Optional):**
+```python
+# To make your algorithm the default startup choice
+DEFAULT_ALGORITHM = "your_algorithm_name"
+```
+
+**✨ That's it! The UI will automatically:**
+- ✅ Add your algorithm to the dropdown menu
+- ✅ Use the configured display name  
+- ✅ Apply the default queue sizes
+- ✅ Handle CSV output with proper naming
+- ✅ Manage algorithm state and execution
+
+---
+
+## 🔧 Step 3: Update Offline Processor
 
 ### Location: `utils/offline_processor.py`
 
@@ -232,64 +269,6 @@ processors = [
     RealTimeNewAlgProcessor("RealTimeNewAlg"),
     YourAlgorithmProcessor("YourAlgorithmName")  # Add this line
 ]
-```
-
----
-
-## 🔧 Step 3: Update Real-time UI
-
-### Location: `UI/imu_visualizer.py`
-
-**Add Algorithm Class:**
-```python
-class YourAlgorithmAlgorithm(BaseAlgorithm):
-    """Your algorithm description"""
-
-    def __init__(self):
-        # Set attributes before calling super().__init__ since it calls reset_state()
-        self.YOUR_THRESHOLD_SQ = 4.0        # Your algorithm constants
-        self.YOUR_GRACE_SAMPLES = 60
-        self.your_queue = deque(maxlen=100)  # Your algorithm-specific queues
-        self.main_queue = deque(maxlen=2000)
-        
-        # Now call parent init
-        super().__init__("your_algorithm_name")
-
-    def reset_state(self):
-        super().reset_state()
-        self.your_queue = deque(maxlen=100)
-        self.main_queue = deque(maxlen=2000)
-        # Reset any other algorithm-specific state
-
-    def process_data(self, row):
-        """Process sensor data through your algorithm"""
-        gyro = row[2:5] * (numpy.pi / 180)  # convert to rad/s
-        acc = row[5:8]
-
-        gyro = self.offset.update(gyro)
-        self.ahrs.update_no_magnetometer(gyro, acc, row[0])
-        acceleration = self.G * self.ahrs.earth_acceleration
-
-        # YOUR ALGORITHM LOGIC HERE
-        acc_mag_sq = acceleration.dot(acceleration)
-        sub_row = row[0:2]
-        new_row = numpy.hstack((sub_row, acceleration))
-        
-        # Implement your motion detection and processing logic
-        # Similar to the standalone algorithm implementation
-```
-
-**Update Algorithm Manager:**
-
-Add your algorithm to `UI/algorithm_manager.py`:
-```python
-class AlgorithmManager:
-    def __init__(self):
-        self.algorithms = {
-            "real_time": RealTimeAlgorithm(),
-            "real_time_new_alg": RealTimeNewAlgorithm(),
-            "your_algorithm_name": YourAlgorithmAlgorithm()  # Add this line
-        }
 ```
 
 ---
@@ -374,15 +353,23 @@ Description of typical output characteristics and file naming.
 
 ---
 
-## ✅ Step 6: Testing Checklist
+## ✅ Step 5: Testing Checklist
+
+### **🧪 Test Configuration Integration**
+```bash
+# Test configuration loading
+cd UI && python -c "from config import algorithms; print(algorithms.AVAILABLE_ALGORITHMS.keys())"
+# → Should show your algorithm in the list
+```
 
 ### **🧪 Test Real-time Functionality**
 ```bash
 # Test standalone algorithm
 python device_listener/your_algorithm_name.py
 
-# Test real-time UI
+# Test real-time UI with configuration
 python UI/imu_visualizer.py
+# → Your algorithm should appear in dropdown automatically
 # → Select "Your Algorithm Name" from dropdown
 ```
 
@@ -404,7 +391,10 @@ python offline_ui/offline_visualizer.py
 ```
 
 ### **🧪 Test Integration**
-- ✅ Algorithm appears in real-time UI dropdown
+- ✅ Algorithm appears in configuration system
+- ✅ Algorithm appears in real-time UI dropdown automatically
+- ✅ Display name matches configuration
+- ✅ Queue sizes use configured values
 - ✅ Offline processor includes your algorithm
 - ✅ Offline visualizer recognizes your files
 - ✅ CSV files use deterministic naming
@@ -419,10 +409,12 @@ When adding `your_algorithm_name`, you'll modify these files:
 | File | Change Type | Description |
 |------|-------------|-------------|
 | `device_listener/your_algorithm_name.py` | **NEW** | Main algorithm implementation |
+| `UI/config/config.py` | **MODIFY** | Add algorithm to configuration (automatic UI integration) |
 | `utils/offline_processor.py` | **MODIFY** | Add processor class and update lists |
-| `UI/imu_visualizer.py` | **MODIFY** | Add algorithm class and manager entry |
 | `offline_ui/offline_visualizer.py` | **MODIFY** | Add parsing and priority rules |
 | `device_listener/README_your_algorithm.md` | **NEW** | Algorithm documentation |
+
+**✨ Simplified Process:** No more manual UI code changes needed!
 
 ---
 
@@ -434,6 +426,7 @@ When adding `your_algorithm_name`, you'll modify these files:
 3. ✅ **`OFFLINE_OUTPUT_PATH`** - Support for offline processing
 4. ✅ **Global state variables** - Queues, flags, counters
 5. ✅ **CSV output functions** - `write_headline_to_csv`, `append_to_csv`
+6. ✅ **Configuration entry** - Algorithm definition in `config.py`
 
 ### **Common Patterns:**
 - **Motion Detection**: Use acceleration magnitude thresholds
@@ -450,4 +443,37 @@ When adding `your_algorithm_name`, you'll modify these files:
 
 ---
 
-**🚀 Follow this guide to seamlessly integrate your new algorithm into the Air Navigator ecosystem!**
+## 🎉 Benefits of Configuration System
+
+### **Before (Manual Integration):**
+- ❌ Edit 4+ files manually
+- ❌ Risk of inconsistencies  
+- ❌ Copy-paste algorithm manager code
+- ❌ Manual UI dropdown updates
+
+### **After (Configuration-Based):**
+- ✅ Edit 1 config file
+- ✅ Automatic UI integration
+- ✅ Consistent naming and behavior
+- ✅ Type-safe configuration
+- ✅ Easy customization of all parameters
+
+### **🔧 Configuration Benefits:**
+```python
+# Easy algorithm switching
+algorithms.DEFAULT_ALGORITHM = "your_algorithm_name"
+
+# Custom queue sizes
+"default_queues": {
+    "main_queue": 3000,      # Larger buffer
+    "position_queue": 600,   # More live data
+    "rest_queue": 150        # Algorithm-specific
+}
+
+# Custom display name
+"display_name": "Advanced Motion Detector v2.1"
+```
+
+---
+
+**🚀 Follow this streamlined guide to seamlessly integrate your new algorithm into the Air Navigator ecosystem with the power of centralized configuration!**

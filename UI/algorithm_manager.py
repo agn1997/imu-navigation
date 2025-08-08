@@ -11,8 +11,11 @@ from typing import Dict, Any, Optional, List
 import numpy as np
 import pandas as pd
 
-# Add device_listener to path
-sys.path.append(os.path.join(os.path.dirname(__file__), '..', 'device_listener'))
+# Import configuration
+from config import CONFIG, algorithms, paths, device, data_processing, logging
+
+# Add device_listener to path using configuration
+sys.path.append(str(paths.DEVICE_LISTENER_DIR))
 
 
 class AlgorithmRunner:
@@ -24,7 +27,7 @@ class AlgorithmRunner:
         self.module = None
         self.running = False
         self.csv_file_path = None
-        self.position_data = deque(maxlen=1000)  # Recent positions for live plotting
+        self.position_data = deque(maxlen=algorithms.MAX_LIVE_DATA_POINTS)  # Recent positions for live plotting
         
     def start(self):
         """Start the algorithm"""
@@ -56,8 +59,8 @@ class AlgorithmRunner:
                 # Restore original signal function
                 signal_module.signal = original_signal
             
-            # Setup output directory
-            output_dir = pathlib.Path("IMU_positions_exp")
+            # Setup output directory from configuration
+            output_dir = paths.IMU_POSITIONS_DIR
             output_dir.mkdir(exist_ok=True)
             
             # Initialize algorithm state
@@ -98,8 +101,8 @@ class AlgorithmRunner:
     
     def _initialize_algorithm_state(self):
         """Initialize algorithm global state variables"""
-        # Set common globals
-        self.module.sample_rate = 400
+        # Set common globals from configuration
+        self.module.sample_rate = device.INERTIAL_SAMPLE_RATE
         self.module.DECIMATE_STEP = int(self.module.sample_rate / self.module.OUTPUT_FREQ_HZ)
         self.module.first_msg_flag = True
         self.module.prev_time = 0.0
@@ -121,31 +124,35 @@ class AlgorithmRunner:
         )
         self.module.acceleration = np.empty((1, 3))
         
-        # Algorithm-specific initialization
+        # Algorithm-specific initialization from configuration
+        algo_config = algorithms.AVAILABLE_ALGORITHMS.get(self.name, {})
+        default_queues = algo_config.get("default_queues", {})
+        
         if self.name == "real_time":
-            self.module.queue40 = deque(maxlen=40)
-            self.module.main_queue = deque(maxlen=2000)
-            self.module.position_queue = deque(maxlen=400)
+            self.module.queue40 = deque(maxlen=default_queues.get("queue40", 40))
+            self.module.main_queue = deque(maxlen=default_queues.get("main_queue", 2000))
+            self.module.position_queue = deque(maxlen=default_queues.get("position_queue", 400))
         elif self.name == "real_time_new_alg":
-            self.module.rest_queue = deque(maxlen=120)
-            self.module.main_queue = deque(maxlen=2000)
-            self.module.position_queue = deque(maxlen=400)
+            self.module.rest_queue = deque(maxlen=default_queues.get("rest_queue", 120))
+            self.module.main_queue = deque(maxlen=default_queues.get("main_queue", 2000))
+            self.module.position_queue = deque(maxlen=default_queues.get("position_queue", 400))
         elif self.name == "real_time_v2":
             self.module.first_rest_counter = 0
-            self.module.main_queue = deque(maxlen=2000)
-            self.module.position_queue = deque(maxlen=400)
+            self.module.main_queue = deque(maxlen=default_queues.get("main_queue", 2000))
+            self.module.position_queue = deque(maxlen=default_queues.get("position_queue", 400))
         elif self.name == "real_time_v3":
             # V3 combines features from v2 and new_alg
             self.module.first_rest_counter = 0  # From v2
-            self.module.rest_queue = deque(maxlen=120)  # From new_alg
-            self.module.main_queue = deque(maxlen=2000)
-            self.module.position_queue = deque(maxlen=400)
+            self.module.rest_queue = deque(maxlen=default_queues.get("rest_queue", 120))  # From new_alg
+            self.module.main_queue = deque(maxlen=default_queues.get("main_queue", 2000))
+            self.module.position_queue = deque(maxlen=default_queues.get("position_queue", 400))
         
-        # Setup CSV output
-        timestamp = datetime.now().strftime("%d_%m_%Y-%H_%M_%S")
-        self.csv_file_path = pathlib.Path("IMU_positions_exp") / f"{self.name}_IMU_positions_{timestamp}.csv"
+        # Setup CSV output using configuration
+        timestamp = datetime.now().strftime(algorithms.CSV_TIMESTAMP_FORMAT)
+        filename = algorithms.CSV_FILENAME_PATTERN.format(algorithm=self.name, timestamp=timestamp)
+        self.csv_file_path = paths.IMU_POSITIONS_DIR / filename
         self.module.file_path = str(self.csv_file_path)
-        self.module.write_headline_to_csv(self.module.file_path, ['Time from start[s]', 'X[m]', 'Y[m]', 'Z[m]'])
+        self.module.write_headline_to_csv(self.module.file_path, algorithms.CSV_HEADERS)
         
         # Set pause event to running
         if hasattr(self.module, 'pause_event'):
@@ -238,7 +245,7 @@ class AlgorithmRunner:
         if not data_list:
             return None
             
-        df = pd.DataFrame(data_list, columns=["Time from start[s]", "X[m]", "Y[m]", "Z[m]"])
+        df = pd.DataFrame(data_list, columns=algorithms.CSV_HEADERS)
         return df
 
 
@@ -246,13 +253,11 @@ class AlgorithmManager:
     """Manages algorithm instances"""
     
     def __init__(self):
-        # Create algorithm runners for each available script
-        self.algorithms = {
-            "real_time": AlgorithmRunner("real_time", "real_time"),
-            "real_time_new_alg": AlgorithmRunner("real_time_new_alg", "real_time_new_alg"),
-            "real_time_v2": AlgorithmRunner("real_time_v2", "real_time_v2"),
-            "real_time_v3": AlgorithmRunner("real_time_v3", "real_time_v3")
-        }
+        # Create algorithm runners from configuration
+        self.algorithms = {}
+        for algo_name, algo_config in algorithms.AVAILABLE_ALGORITHMS.items():
+            module_name = algo_config["module_name"]
+            self.algorithms[algo_name] = AlgorithmRunner(algo_name, module_name)
         
         self.current_algorithm = None
         

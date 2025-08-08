@@ -3,26 +3,26 @@
 from dash import html, dcc
 from typing import List, Dict, Any
 
-# Style constants
-COLORS = {
-    'primary': '#28a745', 'secondary': '#007bff', 'warning': '#ffc107', 
-    'danger': '#dc3545', 'muted': '#6c757d', 'success': '#28a745'
-}
+# Import configuration
+from config import ui
+
+# Style constants from configuration
+COLORS = ui.COLORS
 
 def create_main_layout(algo_options: List[Dict[str, Any]]):
     return html.Div([
-        dcc.Store(id="plot-mode", data="2d"),
-        dcc.Store(id="show-arrows", data=["arrows"]),
+        dcc.Store(id="plot-mode", data=ui.DEFAULT_PLOT_MODE),
+        dcc.Store(id="show-arrows", data=["arrows"] if ui.DEFAULT_SHOW_ARROWS else []),
         dcc.Store(id="data-count", data="0"), #can be deleted
-        # 👇 This makes sure it’s rendered
-        dcc.Interval(id="startup-check", interval=100, n_intervals=0, max_intervals=1),
-        dcc.Interval(id="on-init-trigger", interval=500, n_intervals=0, max_intervals=1),
-        dcc.Interval(id="timer", interval=1000, n_intervals=0),
+        # 👇 This makes sure it's rendered
+        dcc.Interval(id="startup-check", interval=ui.STARTUP_CHECK_INTERVAL, n_intervals=0, max_intervals=1),
+        dcc.Interval(id="on-init-trigger", interval=ui.INIT_TRIGGER_INTERVAL, n_intervals=0, max_intervals=1),
+        dcc.Interval(id="timer", interval=ui.TIMER_INTERVAL, n_intervals=0),
 
         html.Div(id="plot-container", style={
             "flex": "1",
-            "height": "80vh",
-            "padding": "2vh",
+            "height": ui.PLOT_HEIGHT,
+            "padding": ui.PLOT_PADDING,
             "boxSizing": "border-box",
             "overflow": "hidden"
         }),
