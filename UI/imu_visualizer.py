@@ -337,34 +337,53 @@ def update_plot(timer_clicks, plot_mode, show_arrows, point_a, point_b, fig=None
             min_segment_distance = 0.05  # 5cm minimum for responsive arrow tracking
             current_heading = None
             
-            # Look backwards from the end to find recent movement segment
-            for lookback in range(2, min(len(df), 8)):  # Check fewer, more recent points
-                start_idx = len(df) - lookback
-                end_idx = len(df) - 1
-                
-                start_x, start_y = df.iloc[start_idx]["X[m]"], df.iloc[start_idx]["Y[m]"]
-                end_x, end_y = df.iloc[end_idx]["X[m]"], df.iloc[end_idx]["Y[m]"]
-                
-                dx, dy = end_x - start_x, end_y - start_y
-                distance = np.sqrt(dx**2 + dy**2)
-                
-                if distance >= min_segment_distance:
-                    # Calculate heading (0° = East, 90° = North, CCW)
-                    heading_rad = np.arctan2(dy, dx)
-                    current_heading = np.degrees(heading_rad)
-
-                    break
-            
-            # Current position (always show this)
+            # Calculate direction using appropriate coordinate system
             if map_calibrated and utm_trajectory is not None:
-                # Use UTM coordinates in map mode
+                # In UTM mode: calculate direction using transformed coordinates
                 utm_x, utm_y = utm_trajectory
-                if utm_x and utm_y:
+                if utm_x and utm_y and len(utm_x) >= 2:
+                    # Look backwards from the end to find recent movement segment
+                    for lookback in range(2, min(len(utm_x), 8)):
+                        start_idx = len(utm_x) - lookback
+                        end_idx = len(utm_x) - 1
+                        
+                        start_x, start_y = utm_x[start_idx], utm_y[start_idx]
+                        end_x, end_y = utm_x[end_idx], utm_y[end_idx]
+                        
+                        dx, dy = end_x - start_x, end_y - start_y
+                        distance = np.sqrt(dx**2 + dy**2)
+                        
+                        if distance >= min_segment_distance:
+                            # Calculate heading (0° = East, 90° = North, CCW)
+                            heading_rad = np.arctan2(dy, dx)
+                            current_heading = np.degrees(heading_rad)
+                            logger.debug(f"Arrow direction from UTM coordinates: {current_heading:.1f}°")
+                            break
+                    
                     current_x, current_y = utm_x[-1], utm_y[-1]
                     logger.debug(f"Current position in UTM mode: ({current_x:.1f}, {current_y:.1f})")
                 else:
+                    # Fallback to trajectory coordinates
                     current_x, current_y = df.iloc[-1]["X[m]"], df.iloc[-1]["Y[m]"]
             else:
+                # In trajectory mode: use original trajectory coordinates
+                # Look backwards from the end to find recent movement segment
+                for lookback in range(2, min(len(df), 8)):  # Check fewer, more recent points
+                    start_idx = len(df) - lookback
+                    end_idx = len(df) - 1
+                    
+                    start_x, start_y = df.iloc[start_idx]["X[m]"], df.iloc[start_idx]["Y[m]"]
+                    end_x, end_y = df.iloc[end_idx]["X[m]"], df.iloc[end_idx]["Y[m]"]
+                    
+                    dx, dy = end_x - start_x, end_y - start_y
+                    distance = np.sqrt(dx**2 + dy**2)
+                    
+                    if distance >= min_segment_distance:
+                        # Calculate heading (0° = East, 90° = North, CCW)
+                        heading_rad = np.arctan2(dy, dx)
+                        current_heading = np.degrees(heading_rad)
+                        break
+                
                 # Use trajectory coordinates in normal mode
                 current_x, current_y = df.iloc[-1]["X[m]"], df.iloc[-1]["Y[m]"]
             
