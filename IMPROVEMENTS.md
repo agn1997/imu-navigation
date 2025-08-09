@@ -105,4 +105,59 @@ This document tracks the major changes applied to the original prototype (`real_
 
 ---
 
-*Last updated: 2025-08-08 – Added Demo Mode, Adaptive Arrows, and Professional Logging*
+## 8. Pin Point Calibration & Map Overlay System ✨ **NEW**
+
+| ID | Feature | Description | Benefit |
+|----|---------|-------------|---------|
+| **8.1** | **Pin Point Calibration** | Interactive two-point calibration system with A/B/Reset button workflow for real-world trajectory alignment. | Enables precise mapping of trajectory data to real-world coordinates through user-guided calibration points. |
+| **8.2** | **Satellite Map Overlay** | GeoTIFF satellite imagery integration with automatic UTM coordinate extraction and live trajectory overlay. | Provides real-world context for trajectory visualization with professional-grade geospatial accuracy. |
+| **8.3** | **Map Preview Panel** | Dedicated UI panel displaying satellite image with pre-configured reference points for user guidance. | Users can see exactly where to walk for calibration before starting data collection. |
+| **8.4** | **Real-time Coordinate Transformation** | Live conversion between trajectory coordinates and UTM coordinates using linear mapping with caching optimization. | Seamless real-time overlay of trajectory on satellite background with performance optimization. |
+| **8.5** | **Interactive Calibration Workflow** | User-friendly pin point system integrated into positioning panel with visual feedback and status updates. | Intuitive calibration process that works during live data collection without interrupting the workflow. |
+| **8.6** | **Configurable Reference Points** | Pre-configured UTM coordinate pairs in configuration system with customizable map imagery paths. | Easy setup for different locations and maps through centralized configuration management. |
+
+### **8.1 Pin Point Calibration Implementation Details**
+- **Interactive Button Cycle**: "Pin Point A" → "Pin Point B" → "Reset" workflow
+- **Real-time Position Capture**: Current trajectory coordinates stored on button press
+- **Visual Status Feedback**: Live display of captured coordinates and calibration state
+- **Reset Capability**: Complete calibration reset without restarting application
+- **Integration with UI Layout**: Seamlessly integrated into existing positioning panel
+
+### **8.2 Satellite Map Overlay Technical Features**
+- **GeoTIFF Support**: Automatic coordinate extraction using `rasterio` library
+- **UTM Coordinate System**: Professional geospatial coordinate handling
+- **Image Processing**: Large image handling with PIL optimization and caching
+- **Coordinate Transformation**: Linear mapping algorithm with perpendicular offset handling
+- **Performance Optimization**: Global caching for images, bounds, and transformations
+
+### **8.3 Map Preview System**
+- **Real-time Preview**: Live satellite image display in dedicated UI panel
+- **Reference Point Markers**: Visual display of configurable calibration points
+- **Coordinate Accuracy**: Pixel-perfect placement using UTM-to-pixel conversion
+- **Responsive Design**: Configurable preview dimensions and marker styling
+- **Image Caching**: Single-load image processing with memory optimization
+
+### **8.4 Coordinate Transformation Algorithm**
+- **Two-Point Linear Mapping**: Precise transformation using calibrated trajectory points
+- **Scale Factor Calculation**: Automatic distance-based scaling between coordinate systems
+- **Perpendicular Offset Handling**: Maintains trajectory shape accuracy during transformation
+- **Vector Mathematics**: NumPy-based calculations for performance and accuracy
+- **Caching System**: Intelligent cache invalidation based on calibration point changes
+
+### **8.5 Real-time Integration**
+- **Live Trajectory Overlay**: Automatic satellite background activation after calibration
+- **Current Position Tracking**: Arrow/marker positioning in UTM coordinate space
+- **Auto-follow Mode Adaptation**: Camera centering adjusted for map-calibrated viewing
+- **Performance Monitoring**: Caching prevents redundant calculations during real-time updates
+- **Error Handling**: Graceful fallback to trajectory-only mode if map loading fails
+
+### **8.6 Configuration System Integration**
+- **MapPreview Class**: Centralized configuration for map paths and reference points
+- **Singleton Pattern**: Global configuration access across UI components
+- **Customizable Settings**: Map dimensions, colors, marker sizes, and coordinate pairs
+- **Path Management**: Automatic path resolution and validation
+- **Type Safety**: Clear parameter definitions with validation and error handling
+
+---
+
+*Last updated: 2025-08-08 – Added Pin Point Calibration, Satellite Map Overlay, and Real-world Coordinate Mapping*

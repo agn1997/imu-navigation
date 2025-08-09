@@ -10,6 +10,9 @@ This folder contains the **real-time visualization interface** for live IMU data
 - **Real-time algorithm execution** with live algorithm switching
 - **Live position tracking** and visualization (2D trajectory)
 - **Demo mode** with CSV playback simulation (no hardware required)
+- **🗺️ Pin Point Calibration** with two-point real-world mapping
+- **🛰️ Satellite Map Overlay** with GeoTIFF background integration
+- **📍 Map Preview Panel** with pre-configured reference points
 - **Adaptive arrow visualization** that scales with zoom level
 - **Auto-follow camera** that tracks movement automatically
 - **Compass widget** with heading display and calibration
@@ -87,13 +90,126 @@ Logging.LOG_LEVEL = "INFO"         # INFO, DEBUG, WARNING, ERROR
 Logging.DEBUG_ARROW_SIZING = False # Show arrow calculations
 ```
 
+## 🗺️ Pin Point Calibration & Map Overlay
+
+### **✨ Real-World Map Calibration (New Feature)**
+
+The real-time UI now includes advanced map calibration capabilities that align your trajectory with real-world satellite imagery.
+
+#### **🎯 How It Works**
+
+1. **📍 Pin Point A**: Walk to the first reference location and press "Pin Point A"
+2. **📍 Pin Point B**: Walk to the second reference location and press "Pin Point B"  
+3. **🛰️ Map Overlay**: The satellite image automatically appears as background
+4. **🎯 Perfect Alignment**: Your trajectory is now overlaid on the real-world map
+
+#### **🔧 Pre-configured Reference Points**
+
+Reference points are pre-configured in `UI/config/config.py`:
+
+```python
+class MapPreview:
+    # Default: Cinema City Glilot Parking Lot
+    MAP_IMAGE_PATH = pathlib.Path("demo_data/Cinema_City_Glilot_Parking_Lot.tif")
+    
+    # UTM coordinates for reference points
+    MAP_POINT_A = {
+        'x': 670261.6,         # UTM Easting
+        'y': 3558248.8,        # UTM Northing  
+        'label': 'Point A'
+    }
+    
+    MAP_POINT_B = {
+        'x': 670242.6,         # UTM Easting
+        'y': 3558259.8,        # UTM Northing
+        'label': 'Point B'  
+    }
+```
+
+#### **📱 User Interface**
+
+- **📍 Positioning Panel**: Shows distance, duration, and pin point controls
+- **🗺️ Map Preview Panel**: Displays satellite image with reference points marked
+- **🎯 Visual Feedback**: Real-time status updates and point coordinates
+- **🔄 Reset Capability**: Reset calibration to start over
+
+#### **🛰️ Satellite Background Features**
+
+- **GeoTIFF Support**: Automatic coordinate extraction from geospatially-aware images
+- **UTM Coordinate System**: Professional-grade mapping accuracy
+- **Real-time Transformation**: Live trajectory coordinate conversion
+- **Adaptive Viewing**: Automatic zoom and centering on trajectory
+- **Performance Optimization**: Image caching and coordinate transformation caching
+
+#### **🎯 Calibration Workflow**
+
+1. **Start Application**: Launch `UI/imu_visualizer.py`
+2. **Check Map Preview**: Verify reference points A & B are visible in preview
+3. **Begin Walking**: Start your trajectory collection
+4. **Pin Point A**: When you reach location A, press "Pin Point A"
+5. **Pin Point B**: When you reach location B, press "Pin Point B" 
+6. **View Results**: Satellite map appears as background with perfect alignment
+7. **Reset if Needed**: Use "Reset" button to recalibrate
+
+#### **🔧 Customizing Reference Points**
+
+To use your own map and reference points:
+
+```python
+# Edit UI/config/config.py
+class MapPreview:
+    # Your custom GeoTIFF file
+    MAP_IMAGE_PATH = pathlib.Path("your_data/your_map.tif")
+    
+    # Your reference coordinates (UTM format)
+    MAP_POINT_A = {
+        'x': 123456.7,         # Your UTM Easting
+        'y': 9876543.2,        # Your UTM Northing
+        'label': 'Start Point'
+    }
+    
+    MAP_POINT_B = {
+        'x': 123476.3,         # Your UTM Easting  
+        'y': 9876563.8,        # Your UTM Northing
+        'label': 'End Point'
+    }
+```
+
+#### **🎨 Map Preview Customization**
+
+```python
+# Visual appearance settings
+class MapPreview:
+    MAP_PREVIEW_WIDTH = 200       # Preview width (pixels)
+    MAP_PREVIEW_HEIGHT = 150      # Preview height (pixels)  
+    POINT_MARKER_SIZE = 8         # Reference point size
+    TRAJECTORY_COLOR = "#007bff"  # Trajectory line color
+    POINT_A_COLOR = "#28a745"     # Point A marker color (green)
+    POINT_B_COLOR = "#dc3545"     # Point B marker color (red)
+```
+
+---
+
 ## 📊 Typical Real-time Workflow
 
+### **🎯 Standard Data Collection**
 1. **Start Collection**: Launch `imu_visualizer.py` and select algorithm
 2. **Monitor Live Data**: Watch real-time position tracking and compass
 3. **Collect Sessions**: Use Start/Stop controls for data collection  
 4. **Quick Analysis**: Use "Show Last Results" for immediate feedback
 5. **Compare Algorithms**: Switch between algorithms during sessions
+
+### **🗺️ Map-Calibrated Collection (New!)**
+1. **Start Application**: Launch `imu_visualizer.py` with desired algorithm
+2. **Check Map Preview**: Verify reference points are visible in the map preview
+3. **Begin Walking**: Start collecting trajectory data as normal
+4. **Navigate to Point A**: Walk to the first reference location visible in map preview
+5. **Pin Point A**: Press "Pin Point A" when you reach the location
+6. **Navigate to Point B**: Walk to the second reference location  
+7. **Pin Point B**: Press "Pin Point B" when you reach the location
+8. **View Map Overlay**: Satellite background automatically appears with trajectory overlay
+9. **Continue Collection**: Keep walking - trajectory stays aligned with satellite imagery
+10. **Reset if Needed**: Use "Reset" button to recalibrate or start over
 
 ## 🔗 Integration with Other Tools
 

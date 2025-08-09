@@ -420,14 +420,14 @@ class MapPreview:
     
     # Reference points on the map (UTM coordinates)
     MAP_POINT_A = {
-        'x': 670261.6,
-        'y': 3558248.8,
+        'x': 670398.3,
+        'y': 3558354.3,
         'label': 'Point A'
     }
     
     MAP_POINT_B = {
-        'x': 670242.6, 
-        'y': 3558259.8,
+        'x': 670378.3, 
+        'y': 3558339.3,
         'label': 'Point B'
     }
     

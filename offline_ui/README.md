@@ -19,12 +19,14 @@ python offline_ui/offline_visualizer.py
 
 ## 🌟 Key Features
 
-### **🗺️ Satellite Overlay (New!)**
+### **🗺️ Satellite Overlay (Advanced Analysis)**
 - **GeoTIFF Support**: Automatic coordinate extraction from geospatially-aware images
 - **Standard Image Support**: PNG/JPG with manual coordinate input  
 - **Two-point Calibration**: Precise trajectory-to-real-world mapping
 - **UTM Coordinate System**: Professional-grade geospatial accuracy
 - **Real-time Coordinate Display**: Live transformation feedback
+
+> **💡 Note**: For real-time map calibration during live data collection, see the **[Real-time UI Map Calibration](../UI/README.md#🗺️-pin-point-calibration--map-overlay)** and **[Map Calibration Guide](../MAP_CALIBRATION_GUIDE.md)**.
 
 ### **📊 Advanced File Management**
 - **Intelligent File Discovery**: Automatically finds and categorizes trajectory files

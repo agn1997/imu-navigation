@@ -70,6 +70,8 @@ $ python UI/imu_visualizer.py
 - **CSV file playback**: Simulates real-time IMU data from `demo_data/2025-08-05_13-34-11_RealTimeV2_positions.csv`
 - **Adaptive arrows**: Direction indicators that scale with zoom level  
 - **Auto-follow mode**: Camera automatically follows the moving position
+- **Map overlay calibration**: Pin point feature for real-world map alignment
+- **Satellite background**: Live trajectory overlay on satellite imagery
 - **Configurable visualization**: Adjust arrow size, window size, and trail length
 - **Professional logging**: Structured log output with configurable levels
 
@@ -90,6 +92,9 @@ $ python UI/imu_visualizer.py
 - Interactive algorithm selection from dropdown
 - Real-time 2D trajectory visualization with adaptive arrows
 - **Demo Mode**: CSV playback simulation for testing without hardware
+- **🗺️ Pin Point Calibration**: Real-world map alignment with two-point calibration
+- **🛰️ Satellite Map Overlay**: Live trajectory overlay on GeoTIFF satellite imagery
+- **📍 Map Preview Panel**: Real-time preview with pre-configured reference points
 - Compass widget with heading display and calibration
 - Start/Stop controls for data collection sessions
 - Live position tracking with configurable update rates
@@ -160,6 +165,11 @@ ui.TIMER_INTERVAL = 500           # Faster updates
 ui.ARROW_ADAPTIVE = True           # Enable adaptive sizing
 ui.ARROW_SCALE_FACTOR = 0.08       # Arrow size as % of window
 ui.FOLLOW_WINDOW_SIZE = 50.0       # Auto-follow window (meters)
+
+# Map overlay and calibration
+map_preview.MAP_IMAGE_PATH = "demo_data/Cinema_City_Glilot_Parking_Lot.tif"
+map_preview.MAP_POINT_A = {'x': 670261.6, 'y': 3558248.8, 'label': 'Point A'}
+map_preview.MAP_POINT_B = {'x': 670242.6, 'y': 3558259.8, 'label': 'Point B'}
 ```
 
 **📡 Device Settings:**
@@ -319,6 +329,7 @@ These are *optional*; core recording still works without them.
 ### **📚 Core Documentation**
 - **[Main README](README.md)** - This file: overview, installation, basic usage
 - **[Configuration Guide](UI/config/README.md)** - Complete configuration system documentation
+- **[Map Calibration Guide](MAP_CALIBRATION_GUIDE.md)** - Comprehensive pin point calibration and satellite overlay guide
 - **[Build Setup](BUILD_SETUP.md)** - Windows executable build guide
 - **[Algorithm Development](ADDING_NEW_ALGORITHMS.md)** - Comprehensive guide for adding new algorithms
 - **[Technical Improvements](IMPROVEMENTS.md)** - Performance optimizations and change log
@@ -336,6 +347,7 @@ These are *optional*; core recording still works without them.
 |-----------|---------|---------------|
 | **Algorithm execution** | Direct IMU processing | [device_listener/README.md](device_listener/README.md) |
 | **Real-time visualization** | Live data collection | [UI/README.md](UI/README.md) |
+| **Map calibration & overlay** | Satellite imagery alignment | [MAP_CALIBRATION_GUIDE.md](MAP_CALIBRATION_GUIDE.md) |
 | **Configuration system** | Customize all settings | [UI/config/README.md](UI/config/README.md) |
 | **Offline analysis** | Advanced trajectory study | [offline_ui/README.md](offline_ui/README.md) |
 | **Batch processing** | Raw data processing | [utils/README_offline_processor.md](utils/README_offline_processor.md) |

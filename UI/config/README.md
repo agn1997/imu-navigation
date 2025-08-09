@@ -172,7 +172,36 @@ debug_arrows = logging.DEBUG_ARROW_SIZING      # False - show arrow size calcula
 2025-08-08 20:30:15 [DEBUG] air_navigator_ui: Arrow adaptive sizing: window=50.0m, arrow=4.0m
 ```
 
-### **9. UI Visualization Settings** ✨ **NEW**
+### **9. Map Preview & Calibration Configuration** ✨ **NEW**
+```python
+from config import map_preview
+
+# Map file and reference points
+map_path = map_preview.MAP_IMAGE_PATH          # "demo_data/Cinema_City_Glilot_Parking_Lot.tif"
+point_a = map_preview.MAP_POINT_A              # {'x': 670261.6, 'y': 3558248.8, 'label': 'Point A'}
+point_b = map_preview.MAP_POINT_B              # {'x': 670242.6, 'y': 3558259.8, 'label': 'Point B'}
+
+# Visual settings for map preview panel
+preview_width = map_preview.MAP_PREVIEW_WIDTH      # 200 - width in pixels
+preview_height = map_preview.MAP_PREVIEW_HEIGHT    # 150 - height in pixels
+marker_size = map_preview.POINT_MARKER_SIZE        # 8 - reference point marker size
+
+# Color scheme for map elements
+trajectory_color = map_preview.TRAJECTORY_COLOR    # "#007bff" - trajectory line color
+point_a_color = map_preview.POINT_A_COLOR          # "#28a745" - Point A marker (green)
+point_b_color = map_preview.POINT_B_COLOR          # "#dc3545" - Point B marker (red)
+```
+
+**Map Calibration Features:**
+- 🗺️ **GeoTIFF Support** - Automatic coordinate extraction from satellite imagery
+- 📍 **Two-Point Calibration** - Real-world alignment using trajectory pin points
+- 🛰️ **UTM Coordinate System** - Professional-grade mapping accuracy
+- 🎯 **Live Transformation** - Real-time coordinate conversion and overlay
+- 📱 **Interactive Preview** - Map preview panel with reference points
+- 🔄 **Pin Point Workflow** - User-friendly A/B/Reset button cycle
+- ⚡ **Performance Optimized** - Image and transformation caching
+
+### **10. UI Visualization Settings** ✨ **NEW**
 ```python
 from config import ui
 
@@ -284,6 +313,48 @@ if manager.start_algorithm("demo_mode"):
     print("🎬 Demo mode started successfully!")
 else:
     print("❌ Failed to start demo mode")
+```
+
+### **Map Calibration Setup** ✨ **NEW**
+```python
+from config import map_preview, MapPreview
+
+# Check current map configuration
+print(f"🗺️ Map image: {map_preview.MAP_IMAGE_PATH}")
+print(f"📍 Point A: {map_preview.MAP_POINT_A}")
+print(f"📍 Point B: {map_preview.MAP_POINT_B}")
+
+# Setup custom map and reference points
+map_preview.MAP_IMAGE_PATH = pathlib.Path("your_data/satellite_map.tif")
+
+# UTM coordinates for your reference points
+map_preview.MAP_POINT_A = {
+    'x': 670261.6,         # UTM Easting (meters)
+    'y': 3558248.8,        # UTM Northing (meters)
+    'label': 'Start Point'
+}
+
+map_preview.MAP_POINT_B = {
+    'x': 670242.6,         # UTM Easting (meters)
+    'y': 3558259.8,        # UTM Northing (meters)
+    'label': 'End Point'
+}
+
+# Customize map preview appearance
+map_preview.MAP_PREVIEW_WIDTH = 250     # Larger preview
+map_preview.MAP_PREVIEW_HEIGHT = 200    # Taller preview
+map_preview.POINT_MARKER_SIZE = 12      # Bigger markers
+map_preview.POINT_A_COLOR = "#FF6B35"   # Orange Point A
+map_preview.POINT_B_COLOR = "#004E89"   # Blue Point B
+
+# Verify configuration
+from UI.imu_visualizer import extract_geotiff_bounds
+geotiff_info = extract_geotiff_bounds(map_preview.MAP_IMAGE_PATH)
+if geotiff_info:
+    print(f"✅ GeoTIFF loaded: {geotiff_info['crs']}")
+    print(f"📏 Bounds: {geotiff_info['bounds']}")
+else:
+    print("❌ Failed to load GeoTIFF")
 ```
 
 ## 🔧 Customization Guide

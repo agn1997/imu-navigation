@@ -177,7 +177,7 @@ def update_compass(timer_clicks):
     State("calibration-point-a", "data"),
     State("calibration-point-b", "data")
 )
-def update_plot(timer_clicks, plot_mode, show_arrows, point_a, point_b):
+def update_plot(timer_clicks, plot_mode, show_arrows, point_a, point_b, fig=None, map_calibrated=None):
     df = algo_manager.get_current_data()
 
     if df is None or df.empty:
@@ -262,25 +262,38 @@ def update_plot(timer_clicks, plot_mode, show_arrows, point_a, point_b):
                     # Add satellite image as background
                     # From the logs: trajectory bounds are X=[670207-670272], Y=[3558241-3558284]
                     # Map bounds are: left=670128, bottom=3558146, right=670530, top=3558456
-                    logger.info(f"Map bounds: left={bounds[0]:.1f}, bottom={bounds[1]:.1f}, right={bounds[2]:.1f}, top={bounds[3]:.1f}")
+                    logger.debug(f"Map bounds: left={bounds[0]:.1f}, bottom={bounds[1]:.1f}, right={bounds[2]:.1f}, top={bounds[3]:.1f}")
                     if utm_x and utm_y:
                         traj_x_min, traj_x_max = min(utm_x), max(utm_x)
                         traj_y_min, traj_y_max = min(utm_y), max(utm_y)
-                        logger.info(f"Trajectory bounds: X=[{traj_x_min:.1f}, {traj_x_max:.1f}], Y=[{traj_y_min:.1f}, {traj_y_max:.1f}]")
+                        logger.debug(f"Trajectory bounds: X=[{traj_x_min:.1f}, {traj_x_max:.1f}], Y=[{traj_y_min:.1f}, {traj_y_max:.1f}]")
+                        
+                        # Verify calibration points alignment
+                        logger.debug(f"Reference Point A: trajectory=({point_a[0]:.2f}, {point_a[1]:.2f}) -> UTM=({map_preview.MAP_POINT_A['x']:.1f}, {map_preview.MAP_POINT_A['y']:.1f})")
+                        logger.debug(f"Reference Point B: trajectory=({point_b[0]:.2f}, {point_b[1]:.2f}) -> UTM=({map_preview.MAP_POINT_B['x']:.1f}, {map_preview.MAP_POINT_B['y']:.1f})")
                     
                     # Try a different approach - add image first, then trajectory
-                    logger.info(f"Adding map image: x={bounds[0]:.1f}, y={bounds[1]:.1f}, width={bounds[2]-bounds[0]:.1f}, height={bounds[3]-bounds[1]:.1f}")
+                    logger.debug(f"Adding map image: x={bounds[0]:.1f}, y={bounds[1]:.1f}, width={bounds[2]-bounds[0]:.1f}, height={bounds[3]-bounds[1]:.1f}")
+                    logger.debug(f"Map reference points: A=({map_preview.MAP_POINT_A['x']:.1f}, {map_preview.MAP_POINT_A['y']:.1f}), B=({map_preview.MAP_POINT_B['x']:.1f}, {map_preview.MAP_POINT_B['y']:.1f})")
+                    
+                    # Fix image positioning - Plotly uses bottom-left as reference for layout images
+                    # But we need to account for the coordinate system
+                    map_width = bounds[2] - bounds[0]   # Width in UTM meters
+                    map_height = bounds[3] - bounds[1]  # Height in UTM meters
                     
                     fig.add_layout_image(
                         dict(
                             source=map_image,
                             xref="x", yref="y",
-                            x=bounds[0], y=bounds[1],  # Bottom-left corner
-                            sizex=bounds[2] - bounds[0],  # Width in UTM
-                            sizey=bounds[3] - bounds[1],  # Height in UTM
+                            x=bounds[0],      # Left edge (correct)
+                            y=bounds[1],      # Bottom edge (correct for UTM)
+                            sizex=map_width,  # Width in UTM meters
+                            sizey=map_height, # Height in UTM meters
                             sizing="stretch",
-                            opacity=0.8,  # Slightly reduce to see if it's layering issue
-                            layer="below"
+                            opacity=0.9,
+                            layer="below",
+                            xanchor="left",   # Anchor to left edge
+                            yanchor="bottom"  # Anchor to bottom edge (UTM convention)
                         )
                     )
                     logger.debug(f"Added satellite map background: bounds={bounds}")
@@ -343,7 +356,17 @@ def update_plot(timer_clicks, plot_mode, show_arrows, point_a, point_b):
                     break
             
             # Current position (always show this)
-            current_x, current_y = df.iloc[-1]["X[m]"], df.iloc[-1]["Y[m]"]
+            if map_calibrated and utm_trajectory is not None:
+                # Use UTM coordinates in map mode
+                utm_x, utm_y = utm_trajectory
+                if utm_x and utm_y:
+                    current_x, current_y = utm_x[-1], utm_y[-1]
+                    logger.debug(f"Current position in UTM mode: ({current_x:.1f}, {current_y:.1f})")
+                else:
+                    current_x, current_y = df.iloc[-1]["X[m]"], df.iloc[-1]["Y[m]"]
+            else:
+                # Use trajectory coordinates in normal mode
+                current_x, current_y = df.iloc[-1]["X[m]"], df.iloc[-1]["Y[m]"]
             
             if current_heading is not None:
                 # Calculate arrow endpoint - adaptive size based on window
@@ -459,6 +482,9 @@ def update_plot(timer_clicks, plot_mode, show_arrows, point_a, point_b):
                 # Show pinned points at their corresponding UTM map positions
                 marker_a_x, marker_a_y = map_preview.MAP_POINT_A['x'], map_preview.MAP_POINT_A['y']
                 marker_b_x, marker_b_y = map_preview.MAP_POINT_B['x'], map_preview.MAP_POINT_B['y']
+                logger.debug(f"Calibrated mode: Point A marker at UTM ({marker_a_x:.1f}, {marker_a_y:.1f})")
+                if point_b is not None:
+                    logger.debug(f"Calibrated mode: Point B marker at UTM ({marker_b_x:.1f}, {marker_b_y:.1f})")
             else:
                 # Show pinned points at their trajectory positions
                 marker_a_x, marker_a_y = point_a[0], point_a[1]
@@ -516,33 +542,27 @@ def update_plot(timer_clicks, plot_mode, show_arrows, point_a, point_b):
             
             logger.debug(f"Auto-follow: center=({current_x:.1f}, {current_y:.1f}), range={follow_range}m, bounds=X[{x_range[0]:.1f}, {x_range[1]:.1f}], Y[{y_range[0]:.1f}, {y_range[1]:.1f}]")
         elif map_calibrated and utm_trajectory is not None:
-            # In map mode, show the full map area to see if the background is there
-            geotiff_info = extract_geotiff_bounds(map_preview.MAP_IMAGE_PATH)
-            if geotiff_info:
-                bounds = geotiff_info['bounds']
-                # Show a bit more than just the trajectory - include more map context
-                traj_x_min, traj_x_max = min(x), max(x)
-                traj_y_min, traj_y_max = min(y), max(y)
+            # In map mode, center the view on the actual trajectory bounds
+            utm_x, utm_y = utm_trajectory
+            if utm_x and utm_y:
+                traj_x_min, traj_x_max = min(utm_x), max(utm_x)
+                traj_y_min, traj_y_max = min(utm_y), max(utm_y)
                 
-                # Use map bounds to ensure we see the background
-                map_x_range = bounds[2] - bounds[0]  # Map width
-                map_y_range = bounds[3] - bounds[1]  # Map height
-                
-                # Center around trajectory but show more map
+                # Center around the ACTUAL trajectory, not offset
                 traj_center_x = (traj_x_min + traj_x_max) / 2
                 traj_center_y = (traj_y_min + traj_y_max) / 2
                 
-                # Show 200m x 200m area around trajectory center
-                view_size = 100  # 100m radius = 200m total view
+                # Show 150m x 150m area around trajectory center (was too big before)
+                view_size = 75  # 75m radius = 150m total view
                 x_range = [traj_center_x - view_size, traj_center_x + view_size]
                 y_range = [traj_center_y - view_size, traj_center_y + view_size]
                 
-                logger.info(f"Map mode view: center=({traj_center_x:.1f}, {traj_center_y:.1f}), view X=[{x_range[0]:.1f}, {x_range[1]:.1f}], Y=[{y_range[0]:.1f}, {y_range[1]:.1f}]")
+                logger.debug(f"Map mode view: center=({traj_center_x:.1f}, {traj_center_y:.1f}), view X=[{x_range[0]:.1f}, {x_range[1]:.1f}], Y=[{y_range[0]:.1f}, {y_range[1]:.1f}]")
             else:
-                # Fallback if no geotiff info
+                # Fallback if no UTM trajectory
                 traj_x_min, traj_x_max = min(x), max(x)
                 traj_y_min, traj_y_max = min(y), max(y)
-                padding = 50  # Larger padding
+                padding = 30
                 x_range = [traj_x_min - padding, traj_x_max + padding]
                 y_range = [traj_y_min - padding, traj_y_max + padding]
             
@@ -812,7 +832,21 @@ def transform_trajectory_to_utm(trajectory_data, traj_point_a, traj_point_b, utm
         if utm_x_list and utm_y_list:
             x_min, x_max = min(utm_x_list), max(utm_x_list)
             y_min, y_max = min(utm_y_list), max(utm_y_list)
-            logger.info(f"UTM trajectory bounds: X=[{x_min:.1f}, {x_max:.1f}], Y=[{y_min:.1f}, {y_max:.1f}]")
+            logger.debug(f"UTM trajectory bounds: X=[{x_min:.1f}, {x_max:.1f}], Y=[{y_min:.1f}, {y_max:.1f}]")
+            
+            # Verify transformation by checking if reference points are in the trajectory
+            traj_a_found = False
+            traj_b_found = False
+            for i, (ux, uy) in enumerate(zip(utm_x_list, utm_y_list)):
+                # Check if we're close to reference point A or B (within 2 meters)
+                dist_a = ((ux - utm_point_a['x'])**2 + (uy - utm_point_a['y'])**2)**0.5
+                dist_b = ((ux - utm_point_b['x'])**2 + (uy - utm_point_b['y'])**2)**0.5
+                if dist_a < 2.0 and not traj_a_found:
+                    logger.debug(f"✓ Found trajectory point near reference A: ({ux:.1f}, {uy:.1f}) vs expected ({utm_point_a['x']:.1f}, {utm_point_a['y']:.1f}), distance={dist_a:.2f}m")
+                    traj_a_found = True
+                if dist_b < 2.0 and not traj_b_found:
+                    logger.debug(f"✓ Found trajectory point near reference B: ({ux:.1f}, {uy:.1f}) vs expected ({utm_point_b['x']:.1f}, {utm_point_b['y']:.1f}), distance={dist_b:.2f}m")
+                    traj_b_found = True
         
         # Cache the result
         _last_transformation_cache = {
@@ -820,7 +854,7 @@ def transform_trajectory_to_utm(trajectory_data, traj_point_a, traj_point_b, utm
             'result': result
         }
         
-        logger.info(f"Transformed trajectory: {len(utm_x_list)} points to UTM space")
+        logger.debug(f"Transformed trajectory: {len(utm_x_list)} points to UTM space")
         return result
         
     except Exception as e:
