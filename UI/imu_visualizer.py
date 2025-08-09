@@ -789,42 +789,63 @@ def transform_trajectory_to_utm(trajectory_data, traj_point_a, traj_point_b, utm
         scale_factor = utm_dist / traj_dist
         logger.debug(f"Transformation scale factor: {scale_factor:.3f}")
         
-        # Transform all trajectory points
+        # Use direction-independent transformation approach
+        # Calculate scale and rotation based on the two calibration points
+        
+        # Calculate vectors (preserving direction)
+        traj_vec = traj_p2 - traj_p1  # [dx, dy] in trajectory space
+        utm_vec = utm_p2 - utm_p1     # [dx, dy] in UTM space
+        
+        logger.debug(f"Trajectory vector: {traj_vec}")
+        logger.debug(f"UTM vector: {utm_vec}")
+        
+        # Calculate distances
+        traj_dist = np.linalg.norm(traj_vec)
+        utm_dist = np.linalg.norm(utm_vec)
+        
+        if traj_dist == 0:
+            logger.error("Invalid calibration: trajectory points are identical")
+            return None
+            
+        # Calculate scale factor (same as before)
+        scale_factor = utm_dist / traj_dist
+        logger.debug(f"Scale factor: {scale_factor:.3f}")
+        
+        # Calculate rotation angle between trajectory and UTM vectors
+        traj_angle = np.arctan2(traj_vec[1], traj_vec[0])
+        utm_angle = np.arctan2(utm_vec[1], utm_vec[0])
+        rotation_angle = utm_angle - traj_angle
+        
+        logger.debug(f"Trajectory angle: {np.degrees(traj_angle):.1f}°")
+        logger.debug(f"UTM angle: {np.degrees(utm_angle):.1f}°")
+        logger.debug(f"Rotation angle: {np.degrees(rotation_angle):.1f}°")
+        
+        # Create rotation matrix
+        cos_rot = np.cos(rotation_angle)
+        sin_rot = np.sin(rotation_angle)
+        
         utm_x_list = []
         utm_y_list = []
         
         for _, row in trajectory_data.iterrows():
             traj_point = np.array([row['X[m]'], row['Y[m]']])
             
-            # Calculate relative position from point A (0.0 to 1.0 range)
-            if traj_dist > 0:
-                # Project current point onto the line between traj_p1 and traj_p2
-                traj_rel = traj_point - traj_p1
-                
-                # Use simple linear mapping for now (similar to offline UI approach)
-                # Calculate normalized position along the trajectory vector
-                t = np.dot(traj_rel, traj_vec) / (traj_dist * traj_dist)
-                
-                # Also calculate perpendicular offset
-                proj_point = traj_p1 + t * traj_vec
-                perp_offset = traj_point - proj_point
-                
-                # Map to UTM space
-                utm_base = utm_p1 + t * utm_vec
-                
-                # Scale the perpendicular offset
-                utm_perp = perp_offset * scale_factor
-                
-                # Final UTM position
-                utm_final = utm_base + utm_perp
-                
-                utm_x_list.append(utm_final[0])
-                utm_y_list.append(utm_final[1])
-            else:
-                # Fallback: just translate
-                utm_final = utm_p1 + (traj_point - traj_p1) * scale_factor
-                utm_x_list.append(utm_final[0])
-                utm_y_list.append(utm_final[1])
+            # Translate to origin (relative to point A)
+            rel_point = traj_point - traj_p1
+            
+            # Scale
+            scaled_point = rel_point * scale_factor
+            
+            # Rotate
+            rotated_x = scaled_point[0] * cos_rot - scaled_point[1] * sin_rot
+            rotated_y = scaled_point[0] * sin_rot + scaled_point[1] * cos_rot
+            
+            # Translate to UTM space (relative to UTM point A)
+            utm_x = utm_p1[0] + rotated_x
+            utm_y = utm_p1[1] + rotated_y
+            
+            utm_x_list.append(utm_x)
+            utm_y_list.append(utm_y)
         
         result = (utm_x_list, utm_y_list)
         
