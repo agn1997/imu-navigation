@@ -1,0 +1,39 @@
+Air Navigator - Configuration Setup
+====================================
+
+🎯 QUICK START - Customizing Your Settings:
+
+1. Copy "config.example.json" to "config.json"
+   (This creates your personal configuration file)
+
+2. Edit "config.json" with any text editor to customize:
+   - Map image path and reference points
+   - Server port and UI colors  
+   - Demo trajectory settings
+   - Device connection preferences
+   - And much more!
+
+3. Restart the Air Navigator application
+   (Your changes will take effect immediately)
+
+🔧 CONFIGURATION CATEGORIES:
+
+• Map Settings - Satellite image and calibration points
+• UI Settings - Colors, sizes, server port
+• Demo Mode - Trajectory playback options  
+• Device Settings - X-IMU3 connection preferences
+• Data Settings - File paths and processing options
+
+📚 DETAILED DOCUMENTATION:
+
+• See "README.md" for complete configuration guide
+• Use "validate_config.py" to check your settings
+• Study "config.example.json" for all available options
+
+🚨 TROUBLESHOOTING:
+
+• Invalid JSON? Run: python validate_config.py
+• Reset to defaults? Delete "config.json"
+• Need help? Check the README.md documentation
+
+💡 TIP: Always validate your config after making changes!

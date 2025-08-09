@@ -66,6 +66,31 @@ def build_executable():
         if exe_source.exists():
             shutil.copy2(exe_source, exe_dest)
             
+            # Copy config directory (excluding actual config.json to allow user customization)
+            config_source = Path("config")
+            config_dest = dist_folder / "config"
+            if config_source.exists():
+                # Create config directory
+                config_dest.mkdir()
+                
+                # Copy documentation files
+                for file_name in ["README.md", "config.example.json", "validate_config.py", "SETUP_INSTRUCTIONS.txt"]:
+                    source_file = config_source / file_name
+                    if source_file.exists():
+                        shutil.copy2(source_file, config_dest / file_name)
+                
+                # Copy config.json as config.example.json if it doesn't exist
+                example_file = config_dest / "config.example.json"
+                if not example_file.exists():
+                    config_json = config_source / "config.json"
+                    if config_json.exists():
+                        shutil.copy2(config_json, example_file)
+                
+                print(f"✅ Copied config documentation to: {config_dest}/")
+                print("📄 Users can copy config.example.json to config.json to customize settings")
+            else:
+                print("⚠️  No config directory found")
+            
             # Create launcher
             if os.name == "nt":
                 launcher_content = '''@echo off
